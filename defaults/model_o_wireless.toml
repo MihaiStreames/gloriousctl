@@ -1,0 +1,16 @@
+polling_rate = 1000
+brightness = 60
+wireless_brightness = 0
+
+[profile]
+active_stage = 1
+debounce_ms = 2
+
+[[profile.dpi_stages]]
+dpi = 1000
+color = "#FFFFFF"
+
+[profile.lighting]
+effect = "glorious"
+colors = ["#FF0000"]
+speed = 50
