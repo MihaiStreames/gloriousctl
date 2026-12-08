@@ -173,13 +173,11 @@ pub fn performance_packets(slot: ProfileSlot, p: &Profile, polling: PollingRate)
     [
         packet(TO_MOUSE, n * 4 + 2, 1, 0x01, &dpi),
         packet(TO_MOUSE, 19, 2, 0x01, &colors),
-
         // lift-off: glorious core sends 1 for both of its choices on this mouse
         packet(TO_MOUSE, 1, 1, 0x08, &[1]),
         packet(TO_MOUSE, 2, 1, 0x02, &[slot.get(), p.dpi.active_stage()]),
         packet(TO_MOUSE, 1, 1, 0x00, &[polling_code(polling)]),
         packet(TO_MOUSE, 2, 0, 0x08, &[slot.get(), p.debounce_ms.get()]),
-
         // motion sync: 0xff means not supported
         packet(TO_MOUSE, 2, 1, 0x09, &[0xFF, 0]),
     ]

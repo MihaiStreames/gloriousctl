@@ -2,7 +2,10 @@
 
 A small CLI to set up Glorious mice without Glorious CORE on Windows and Linux.
 
-[![Platform](https://img.shields.io/badge/platform-windows%20%7C%20linux-informational)](#build-from-source)
+[![Rust](https://img.shields.io/badge/2024-dea584?logo=rust&logoColor=white)](https://doc.rust-lang.org/edition-guide/rust-2024/)
+[![Platform](https://img.shields.io/badge/platform-windows%20%7C%20linux-informational)](#install)
+[![Release](https://img.shields.io/github/v/release/MihaiStreames/gloriousctl?label=release)](https://github.com/MihaiStreames/gloriousctl/releases)
+[![CI](https://github.com/MihaiStreames/gloriousctl/actions/workflows/ci.yml/badge.svg)](https://github.com/MihaiStreames/gloriousctl/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/MihaiStreames/gloriousctl?label=license)](LICENSE)
 
 > [!NOTE]
@@ -45,28 +48,42 @@ It only covers my mice. Adding yours is welcome, see [Add a device](#add-a-devic
 
 Each protocol was recovered from CORE and is tested byte for byte against it.
 
-## Build from source
+## Install
+
+### Installers
+
+```sh
+# linux
+curl -LsSf https://github.com/MihaiStreames/gloriousctl/releases/latest/download/gloriousctl-installer.sh | sh
+
+# windows
+powershell -c "irm https://github.com/MihaiStreames/gloriousctl/releases/latest/download/gloriousctl-installer.ps1 | iex"
+```
+
+Or download the archive for your platform from the [latest release](https://github.com/MihaiStreames/gloriousctl/releases/latest).
+
+### From source
 
 ```sh
 git clone https://github.com/MihaiStreames/gloriousctl.git
 cd gloriousctl
-cargo install --path .
+cargo install --locked --path .
 ```
 
-`rust-toolchain.toml` pins a nightly toolchain, which rustup fetches on its own.
+It builds on stable Rust. `rust-toolchain.toml` pins nightly only for `rustfmt`.
 
-On Linux:
+On Linux, hidapi's hidraw backend needs the udev headers:
+
+```sh
+apt install libudev-dev pkg-config   # debian / ubuntu
+dnf install systemd-devel            # fedora
+pacman -S systemd-libs               # arch
+```
+
+### Linux permissions
 
 > [!NOTE]
-> hidapi's hidraw backend needs the udev headers:
->
-> ```sh
-> apt install libudev-dev pkg-config   # debian / ubuntu
-> dnf install systemd-devel            # fedora
-> pacman -S systemd-libs               # arch
-> ```
->
-> Normal users can't open hidraw devices either, so add a udev rule, then replug the dongle or cable:
+> Normal users can't open hidraw devices, so add a udev rule, then replug the dongle or cable:
 >
 > ```sh
 > # in /etc/udev/rules.d/70-gloriousctl.rules

@@ -1,18 +1,18 @@
 [profile.performance]
-active_stage = 1
-polling_rate = 1000
-lift_off_mm = 1
-debounce_ms = 2
-motion_sync = false
+active_stage  = 1
+polling_rate  = 1000
+lift_off_mm   = 1
+debounce_ms   = 2
+motion_sync   = false
 sleep_minutes = 7
 
 [[profile.performance.dpi_stages]]
-dpi = 1000
+dpi   = 1000
 color = "#FFFFFF"
 
 [profile.lighting]
-effect = "glorious"
-colors = ["#FF0000"]
-speed = 50
-brightness = 60
+effect              = "glorious"
+colors              = ["#FF0000"]
+speed               = 50
+brightness          = 60
 wireless_brightness = 0

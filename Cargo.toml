@@ -7,7 +7,6 @@ license     = "MIT"
 description = "Configure Glorious mice without Glorious CORE"
 repository  = "https://github.com/MihaiStreames/gloriousctl"
 
-# tests/ holds the unit tests each module pulls in with #[path], not integration tests
 autotests = false
 
 [lints.rust]
