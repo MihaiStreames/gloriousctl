@@ -3,7 +3,6 @@
 A small CLI to set up Glorious mice without Glorious CORE on Windows and Linux.
 
 [![Rust](https://img.shields.io/badge/2024-dea184?logo=rust&logoColor=white)](https://doc.rust-lang.org/edition-guide/rust-2024/)
-[![Platform](https://img.shields.io/badge/platform-linux%20%7C%20windows-purple)](#install)
 [![Release](https://img.shields.io/github/v/release/MihaiStreames/gloriousctl?label=release)](https://github.com/MihaiStreames/gloriousctl/releases)
 [![CI](https://img.shields.io/github/actions/workflow/status/MihaiStreames/gloriousctl/ci.yml?branch=master&label=ci)](https://github.com/MihaiStreames/gloriousctl/actions/workflows/ci.yml)
 [![License](https://img.shields.io/github/license/MihaiStreames/gloriousctl?label=license)](LICENSE)
