@@ -8,7 +8,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use clap::Parser;
-use cli::Cli;
+use cli::CLI;
 use cli::Command;
 use config::Config;
 use devices::Model;
@@ -17,32 +17,32 @@ use hid::Transport;
 use hidapi::HidApi;
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let cli = CLI::parse();
     let path = match &cli.config {
-        Some(p) => p.clone(),
+        Some(path) => path.clone(),
         None => config::default_path()?,
     };
     let mut cfg = Config::load(&path)?;
 
-    let (model, out) = match cli.command {
+    let cmd = match cli.command {
         Command::List => return list(),
         Command::Show => return show(&path, &cfg),
-        // a dry run needs no mouse, so it needs to be told which one
-        _ if cli.dry_run => {
-            let model = cli.model.unwrap_or(Model::ModelO2Wireless);
-            (model, Out::DryRun(cli.via.unwrap_or(Transport::Usb)))
-        }
-        _ => {
-            let api = HidApi::new()?;
-            let (model, transport) = devices::choose(&api, cli.model, cli.via)?;
-            (model, Out::open(&api, model, transport)?)
-        }
+        Command::Mouse(cmd) => cmd,
     };
 
-    devices::run(model, &cli.command, &mut cfg, &out, cli.profile)?;
+    // a dry run needs no mouse, so it needs to be told which one
+    let (model, out) = if cli.dry_run {
+        let model = cli.model.unwrap_or(Model::ModelO2Wireless);
+        (model, Out::DryRun(cli.via.unwrap_or(Transport::USB)))
+    } else {
+        let api = HidApi::new()?;
+        let (model, transport) = devices::choose(&api, cli.model, cli.via)?;
+        (model, Out::open(&api, model, transport)?)
+    };
 
-    let changes_settings = !matches!(cli.command, Command::Status | Command::Watch { .. });
-    if changes_settings && !cli.dry_run {
+    devices::run(model, &cmd, &mut cfg, &out, cli.profile)?;
+
+    if cmd.changes_settings() && !cli.dry_run {
         cfg.save(&path)?;
     }
 
@@ -63,19 +63,21 @@ fn list() -> Result<()> {
     for model in Model::ALL {
         let ids = model.ids();
 
-        for d in api.device_list() {
-            let Some(t) = ids.transport_of(d) else { continue };
+        for device in api.device_list() {
+            let Some(transport) = ids.transport_of(device) else {
+                continue;
+            };
             any = true;
 
             println!(
-                "{:<18} {t:<6} {:04x}:{:04x} interface {} usage {:04x}:{:04x}  {}",
+                "{:<18} {transport:<6} {:04x}:{:04x} interface {} usage {:04x}:{:04x}  {}",
                 model.name(),
-                d.vendor_id(),
-                d.product_id(),
-                d.interface_number(),
-                d.usage_page(),
-                d.usage(),
-                d.path().to_string_lossy()
+                device.vendor_id(),
+                device.product_id(),
+                device.interface_number(),
+                device.usage_page(),
+                device.usage(),
+                device.path().to_string_lossy()
             );
         }
     }

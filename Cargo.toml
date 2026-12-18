@@ -33,6 +33,7 @@ cast_precision_loss      = "allow"
 cast_sign_loss           = "allow"
 missing_const_for_fn     = "warn"
 pedantic                 = { level = "warn", priority = -1 }
+upper_case_acronyms      = "allow"
 wildcard_imports         = "allow"
 
 [dependencies]
@@ -46,10 +47,13 @@ toml   = "1.2.3"
 [dev-dependencies]
 serde_json = "1.0.157"
 
+# the mouse waits 30-550 ms after each packet, so code speed never matters: build for size
 [profile.release]
-opt-level = "s"
-lto       = true
-strip     = true
+opt-level     = "z"
+lto           = true
+codegen-units = 1
+panic         = "abort"
+strip         = true
 
 [profile.dist]
 inherits = "release"

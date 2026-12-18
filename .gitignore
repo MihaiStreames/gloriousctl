@@ -8,3 +8,7 @@ rustc-ice-*.txt
 
 ### LLMs ###
 .claude/
+
+### Glorious CORE ###
+# extracted for the golden scripts, never committed
+/index.js

@@ -20,11 +20,6 @@ pub struct Config {
     pub model_o_wireless: Option<model_o_wireless::Settings>,
 }
 
-pub fn default_path() -> Result<PathBuf> {
-    let dir = dirs::config_dir().context("no config directory on this system")?;
-    Ok(dir.join("gloriousctl").join("config.toml"))
-}
-
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         if !path.exists() {
@@ -36,17 +31,7 @@ impl Config {
     }
 
     pub fn parse(text: &str) -> Result<Self> {
-        let mut table: toml::Table = toml::from_str(text)?;
-        // files from before gloriousctl knew more than one mouse hold the model o 2's settings at the top
-        if table.contains_key("profiles") {
-            let o2 = ["active_profile", "profiles"]
-                .into_iter()
-                .filter_map(|k| table.remove_entry(k))
-                .collect::<toml::Table>();
-            table.insert("model_o2_wireless".into(), o2.into());
-        }
-
-        Ok(table.try_into()?)
+        Ok(toml::from_str(text)?)
     }
 
     pub fn save(&self, path: &Path) -> Result<()> {
@@ -57,6 +42,11 @@ impl Config {
         let text = toml::to_string_pretty(self)?;
         fs::write(path, text).with_context(|| format!("writing {}", path.display()))
     }
+}
+
+pub fn default_path() -> Result<PathBuf> {
+    let dir = dirs::config_dir().context("no config directory on this system")?;
+    Ok(dir.join("gloriousctl").join("config.toml"))
 }
 
 #[cfg(test)]

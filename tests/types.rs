@@ -1,18 +1,18 @@
-use super::dpi::Dpi;
-use super::dpi::DpiStage;
+use super::dpi::DPI;
+use super::dpi::DPIStage;
 use super::*;
 
-type Dpi26k = Dpi<26_000>;
+type DPI26k = DPI<26_000>;
 
 #[test]
 fn dpi_accepts_only_the_range_in_steps_of_50() {
     for ok in [100, 150, 26_000] {
-        assert!(Dpi26k::try_from(ok).is_ok(), "{ok}");
+        assert!(DPI26k::try_from(ok).is_ok(), "{ok}");
     }
     for bad in [0, 50, 425, 26_050, 70_000] {
-        assert!(Dpi26k::try_from(bad).is_err(), "{bad}");
+        assert!(DPI26k::try_from(bad).is_err(), "{bad}");
     }
-    assert_eq!(Dpi26k::try_from(26_000).unwrap().value(), 26_000);
+    assert_eq!(DPI26k::try_from(26_000).unwrap().value(), 26_000);
 }
 
 #[test]
@@ -36,38 +36,38 @@ fn polling_rate_and_lift_off_only_take_known_values() {
 
 #[test]
 fn dpi_stages_need_one_to_six_and_a_real_active_stage() {
-    let stage = DpiStage {
-        dpi: Dpi26k::try_from(800).unwrap(),
-        color: Rgb::WHITE,
+    let stage = DPIStage {
+        dpi: DPI26k::try_from(800).unwrap(),
+        color: RGB::WHITE,
     };
 
-    assert!(DpiStages::<26_000>::new(vec![], 1).is_err());
-    assert!(DpiStages::<26_000>::new(vec![stage; 7], 1).is_err());
-    assert!(DpiStages::<26_000>::new(vec![stage; 3], 0).is_err());
-    assert!(DpiStages::<26_000>::new(vec![stage; 3], 4).is_err());
-    assert_eq!(DpiStages::<26_000>::new(vec![stage; 6], 6).unwrap().active_index(), 5);
+    assert!(DPIStages::<26_000>::new(vec![], 1).is_err());
+    assert!(DPIStages::<26_000>::new(vec![stage; 7], 1).is_err());
+    assert!(DPIStages::<26_000>::new(vec![stage; 3], 0).is_err());
+    assert!(DPIStages::<26_000>::new(vec![stage; 3], 4).is_err());
+    assert_eq!(DPIStages::<26_000>::new(vec![stage; 6], 6).unwrap().active_index(), 5);
 }
 
 #[test]
 fn led_colors_hold_at_most_six() {
-    assert!(LedColors::try_from(vec![Rgb::WHITE; 6]).is_ok());
-    assert!(LedColors::try_from(vec![Rgb::WHITE; 7]).is_err());
+    assert!(LEDColors::try_from(vec![RGB::WHITE; 6]).is_ok());
+    assert!(LEDColors::try_from(vec![RGB::WHITE; 7]).is_err());
 }
 
 #[test]
 fn rgb_parses_with_or_without_hash_and_rejects_junk() {
-    assert_eq!("#00ff7F".parse::<Rgb>().unwrap(), Rgb::new(0, 255, 127));
-    assert_eq!("00ff7f".parse::<Rgb>().unwrap(), Rgb::new(0, 255, 127));
+    assert_eq!("#00ff7F".parse::<RGB>().unwrap(), RGB::new(0, 255, 127));
+    assert_eq!("00ff7f".parse::<RGB>().unwrap(), RGB::new(0, 255, 127));
 
     for bad in ["", "fff", "00ff7", "00ff7fa", "gg0000"] {
-        assert!(bad.parse::<Rgb>().is_err(), "{bad}");
+        assert!(bad.parse::<RGB>().is_err(), "{bad}");
     }
 }
 
 #[test]
 fn editing_dpi_keeps_colors_and_a_valid_active_stage() {
-    let stage = |dpi, color: &str| DpiStage {
-        dpi: Dpi26k::try_from(dpi).unwrap(),
+    let stage = |dpi, color: &str| DPIStage {
+        dpi: DPI26k::try_from(dpi).unwrap(),
         color: color.parse().unwrap(),
     };
 
@@ -78,15 +78,15 @@ fn editing_dpi_keeps_colors_and_a_valid_active_stage() {
         stage(3200, "18B30A"),
     ];
 
-    let stages = DpiStages::new(list, 3).unwrap();
+    let stages = DPIStages::new(list, 3).unwrap();
 
     let fewer = stages.edited(Some(&[400, 800]), None, None).unwrap();
     assert_eq!(fewer.active_stage(), 2);
     assert_eq!(fewer.stages()[1].color, stages.stages()[1].color);
 
     let more = stages.edited(Some(&[400, 800, 1600, 3200, 6400]), None, None).unwrap();
-    assert_eq!(more.stages()[4].color, Rgb::WHITE);
-    assert!(stages.edited(None, Some(&[Rgb::WHITE]), None).is_err());
+    assert_eq!(more.stages()[4].color, RGB::WHITE);
+    assert!(stages.edited(None, Some(&[RGB::WHITE]), None).is_err());
     assert!(stages.edited(None, None, Some(5)).is_err());
 }
 

@@ -61,16 +61,6 @@ fn each_mouse_gets_its_own_section_with_the_flat_dpi_layout() {
 }
 
 #[test]
-fn files_from_before_several_mice_become_the_model_o2_section() {
-    let o2 = both().model_o2_wireless.unwrap();
-    let old = toml::to_string_pretty(&o2).unwrap();
-
-    let cfg = Config::parse(&old).unwrap();
-    assert_eq!(cfg.model_o2_wireless, Some(o2));
-    assert_eq!(cfg.model_o_wireless, None);
-}
-
-#[test]
 fn invalid_files_are_rejected_on_load() {
     let good = toml::to_string_pretty(&both()).unwrap();
 

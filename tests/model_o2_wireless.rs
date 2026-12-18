@@ -1,41 +1,41 @@
 use super::*;
 use crate::support::golden;
 use crate::support::hexes;
-use crate::types::Rgb;
-use crate::types::dpi::Dpi;
-use crate::types::dpi::DpiStage;
+use crate::types::RGB;
+use crate::types::dpi::DPI;
+use crate::types::dpi::DPIStage;
+
+// glorious core's defaults: 400 / 800 / 1600 / 3200 with 1600 active
+const CORE_STAGES: [(u32, &str); 4] = [(400, "FFA40D"), (800, "26B4FF"), (1600, "FF2626"), (3200, "18B30A")];
+
+const TRANSPORTS: [(Transport, &str); 2] = [(Transport::USB, "usb"), (Transport::Dongle, "dongle")];
 
 fn fixture() -> std::collections::BTreeMap<String, Vec<String>> {
     golden(include_str!("golden/model_o2_wireless.json"))
 }
 
-// glorious core's defaults: 400 / 800 / 1600 / 3200 with 1600 active
-const CORE_STAGES: [(u32, &str); 4] = [(400, "FFA40D"), (800, "26B4FF"), (1600, "FF2626"), (3200, "18B30A")];
-
-fn slot(n: u8) -> ProfileSlot {
-    ProfileSlot::try_from(n).unwrap()
+fn slot(number: u8) -> ProfileSlot {
+    ProfileSlot::try_from(number).unwrap()
 }
 
-fn pct(n: u8) -> Percent {
-    Percent::try_from(n).unwrap()
+fn percent(number: u8) -> Percent {
+    Percent::try_from(number).unwrap()
 }
 
-fn colors(list: &[&str]) -> LedColors {
-    LedColors::try_from(list.iter().map(|c| c.parse().unwrap()).collect::<Vec<Rgb>>()).unwrap()
+fn colors(list: &[&str]) -> LEDColors {
+    LEDColors::try_from(list.iter().map(|color| color.parse().unwrap()).collect::<Vec<RGB>>()).unwrap()
 }
 
 fn stages(list: &[(u32, &str)], active: u8) -> Stages {
     let stages = list
         .iter()
-        .map(|(dpi, c)| DpiStage {
-            dpi: Dpi::try_from(*dpi).unwrap(),
-            color: c.parse().unwrap(),
+        .map(|(dpi, color)| DPIStage {
+            dpi: DPI::try_from(*dpi).unwrap(),
+            color: color.parse().unwrap(),
         })
         .collect();
     Stages::new(stages, active).unwrap()
 }
-
-const TRANSPORTS: [(Transport, &str); 2] = [(Transport::Usb, "usb"), (Transport::Dongle, "dongle")];
 
 #[test]
 fn lighting_matches_glorious_core() {
@@ -46,9 +46,9 @@ fn lighting_matches_glorious_core() {
             Lighting {
                 effect: Effect::Breathing,
                 colors: colors(&["ff0000", "00ff00", "0000ff"]),
-                speed: pct(63),
-                brightness: pct(3),
-                wireless_brightness: Some(pct(100)),
+                speed: percent(63),
+                brightness: percent(3),
+                wireless_brightness: Some(percent(100)),
             },
         ),
         (
@@ -57,8 +57,8 @@ fn lighting_matches_glorious_core() {
             Lighting {
                 effect: Effect::Glorious,
                 colors: colors(&["ff0000"]),
-                speed: pct(50),
-                brightness: pct(60),
+                speed: percent(50),
+                brightness: percent(60),
                 wireless_brightness: None,
             },
         ),
@@ -68,9 +68,9 @@ fn lighting_matches_glorious_core() {
             Lighting {
                 effect: Effect::Solid,
                 colors: colors(&["010203", "040506", "070809", "0a0b0c", "0d0e0f", "101112"]),
-                speed: pct(0),
-                brightness: pct(0),
-                wireless_brightness: Some(pct(47)),
+                speed: percent(0),
+                brightness: percent(0),
+                wireless_brightness: Some(percent(47)),
             },
         ),
         (
@@ -79,19 +79,23 @@ fn lighting_matches_glorious_core() {
             Lighting {
                 effect: Effect::Off,
                 colors: colors(&[]),
-                speed: pct(100),
-                brightness: pct(100),
+                speed: percent(100),
+                brightness: percent(100),
                 wireless_brightness: None,
             },
         ),
     ];
 
-    let g = fixture();
+    let golden = fixture();
 
     for (name, profile, lighting) in cases {
-        for (t, tname) in TRANSPORTS {
-            let key = format!("lighting_{name}_{tname}");
-            assert_eq!(hexes(&lighting_packets(t, slot(profile), &lighting)), g[&key], "{key}");
+        for (transport, transport_name) in TRANSPORTS {
+            let key = format!("lighting_{name}_{transport_name}");
+            assert_eq!(
+                hexes(&lighting_packets(transport, slot(profile), &lighting)),
+                golden[&key],
+                "{key}"
+            );
         }
     }
 }
@@ -147,30 +151,38 @@ fn performance_matches_glorious_core() {
         ),
     ];
 
-    let g = fixture();
+    let golden = fixture();
 
-    for (name, profile, perf) in cases {
-        for (t, tname) in TRANSPORTS {
-            let key = format!("perf_{name}_{tname}");
-            assert_eq!(hexes(&performance_packets(t, slot(profile), &perf)), g[&key], "{key}");
+    for (name, profile, performance) in cases {
+        for (transport, transport_name) in TRANSPORTS {
+            let key = format!("perf_{name}_{transport_name}");
+            assert_eq!(
+                hexes(&performance_packets(transport, slot(profile), &performance)),
+                golden[&key],
+                "{key}"
+            );
         }
     }
 }
 
 #[test]
 fn sleep_and_profile_match_glorious_core() {
-    let g = fixture();
+    let golden = fixture();
 
-    for (t, tname) in TRANSPORTS {
+    for (transport, transport_name) in TRANSPORTS {
         for minutes in [0, 1, 7, 15] {
-            let key = format!("sleep_{minutes}_{tname}");
+            let key = format!("sleep_{minutes}_{transport_name}");
             let sleep = SleepTimer::try_from(minutes).unwrap();
-            assert_eq!(hexes(&[sleep_packet(t, sleep)]), g[&key], "{key}");
+            assert_eq!(hexes(&[sleep_packet(transport, sleep)]), golden[&key], "{key}");
         }
 
         for profile in [1, 3] {
-            let key = format!("profile_{}_{tname}", profile - 1);
-            assert_eq!(hexes(&[profile_packet(t, slot(profile))]), g[&key], "{key}");
+            let key = format!("profile_{}_{transport_name}", profile - 1);
+            assert_eq!(
+                hexes(&[profile_packet(transport, slot(profile))]),
+                golden[&key],
+                "{key}"
+            );
         }
     }
 }
@@ -179,10 +191,10 @@ fn sleep_and_profile_match_glorious_core() {
 fn battery_out_of_range_is_not_a_battery_event() {
     assert_eq!(
         parse_event(&[6, 0xFB, 87, 1]),
-        Some(Event::Battery {
+        Some(Event::Battery(Battery {
             percent: 87,
             charging: true
-        })
+        }))
     );
     assert!(matches!(parse_event(&[6, 0xFB, 101, 0]), Some(Event::Unknown(_))));
 }

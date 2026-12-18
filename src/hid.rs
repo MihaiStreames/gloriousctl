@@ -11,14 +11,14 @@ use hidapi::HidDevice;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
 pub enum Transport {
-    Usb,
+    USB,
     Dongle,
 }
 
 impl fmt::Display for Transport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.pad(match self {
-            Self::Usb => "usb",
+            Self::USB => "usb",
             Self::Dongle => "dongle",
         })
     }
@@ -32,7 +32,7 @@ pub struct Usage {
 
 // where a model lives on usb: one product id per transport, and the collections to talk to
 #[derive(Debug, Clone, Copy)]
-pub struct Ids {
+pub struct IDs {
     pub vid: u16,
     pub usb: u16,
     pub dongle: u16,
@@ -42,39 +42,42 @@ pub struct Ids {
     pub vendor_interface: i32,
 }
 
-impl Ids {
-    pub const fn pid(&self, t: Transport) -> u16 {
-        match t {
-            Transport::Usb => self.usb,
+impl IDs {
+    pub const fn pid(&self, transport: Transport) -> u16 {
+        match transport {
+            Transport::USB => self.usb,
             Transport::Dongle => self.dongle,
         }
     }
 
-    pub fn transport_of(&self, d: &DeviceInfo) -> Option<Transport> {
-        if d.vendor_id() != self.vid {
+    pub fn transport_of(&self, device: &DeviceInfo) -> Option<Transport> {
+        if device.vendor_id() != self.vid {
             return None;
         }
 
-        [Transport::Usb, Transport::Dongle]
+        [Transport::USB, Transport::Dongle]
             .into_iter()
-            .find(|t| self.pid(*t) == d.product_id())
+            .find(|transport| self.pid(*transport) == device.product_id())
     }
 
-    fn collection<'a>(&self, api: &'a HidApi, t: Transport, usage: Usage) -> Option<&'a DeviceInfo> {
-        let candidates: Vec<&DeviceInfo> = api.device_list().filter(|d| self.transport_of(d) == Some(t)).collect();
+    fn collection<'a>(&self, api: &'a HidApi, transport: Transport, usage: Usage) -> Option<&'a DeviceInfo> {
+        let candidates: Vec<&DeviceInfo> = api
+            .device_list()
+            .filter(|device| self.transport_of(device) == Some(transport))
+            .collect();
         candidates
             .iter()
-            .find(|d| d.usage_page() == usage.page && d.usage() == usage.id)
+            .find(|device| device.usage_page() == usage.page && device.usage() == usage.id)
             .or_else(|| {
                 candidates
                     .iter()
-                    .find(|d| d.usage_page() == 0 && d.interface_number() == self.vendor_interface)
+                    .find(|device| device.usage_page() == 0 && device.interface_number() == self.vendor_interface)
             })
             .copied()
     }
 
-    pub fn present(&self, api: &HidApi, t: Transport) -> bool {
-        self.collection(api, t, self.write).is_some()
+    pub fn present(&self, api: &HidApi, transport: Transport) -> bool {
+        self.collection(api, transport, self.write).is_some()
     }
 }
 
@@ -85,7 +88,7 @@ pub struct Link {
 }
 
 impl Link {
-    pub fn open(api: &HidApi, ids: &Ids, transport: Transport) -> Result<Self> {
+    pub fn open(api: &HidApi, ids: &IDs, transport: Transport) -> Result<Self> {
         let info = ids
             .collection(api, transport, ids.write)
             .with_context(|| format!("nothing found over {transport}"))?;
@@ -101,7 +104,7 @@ impl Link {
 
         let reader = ids
             .collection(api, transport, ids.read)
-            .and_then(|d| d.open_device(api).ok());
+            .and_then(|device| device.open_device(api).ok());
 
         Ok(Self {
             transport,
@@ -138,14 +141,14 @@ impl Link {
     }
 }
 
-pub fn hex(p: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     // trim the zero padding so output stays readable
-    let end = p.iter().rposition(|b| *b != 0).map_or(1, |i| i + 1);
-    let mut s: Vec<String> = p[..end].iter().map(|b| format!("{b:02x}")).collect();
+    let end = bytes.iter().rposition(|byte| *byte != 0).map_or(1, |i| i + 1);
+    let mut parts: Vec<String> = bytes[..end].iter().map(|byte| format!("{byte:02x}")).collect();
 
-    if end < p.len() {
-        s.push(format!("(+{} zero bytes)", p.len() - end));
+    if end < bytes.len() {
+        parts.push(format!("(+{} zero bytes)", bytes.len() - end));
     }
 
-    s.join(" ")
+    parts.join(" ")
 }

@@ -9,10 +9,10 @@ pub fn golden(json: &str) -> BTreeMap<String, Vec<String>> {
 pub fn hexes<P: AsRef<[u8]>>(packets: &[P]) -> Vec<String> {
     packets
         .iter()
-        .map(|p| {
-            p.as_ref().iter().fold(String::new(), |mut s, b| {
-                let _ = write!(s, "{b:02x}");
-                s
+        .map(|packet| {
+            packet.as_ref().iter().fold(String::new(), |mut text, byte| {
+                let _ = write!(text, "{byte:02x}");
+                text
             })
         })
         .collect()

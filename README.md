@@ -137,16 +137,16 @@ Each command updates the file and sends the change. You can also edit the file b
 
 ## Add a device
 
-Glorious mice share one of a handful of protocols, all of which live in CORE's main process, readable once its `app.asar` is unpacked:
+Glorious mice speak one of a handful of protocols, and all of them live in CORE's main process, in `out/main/index.js` inside its `app.asar`. With [bun](https://bun.sh) installed, this copies that one file into the current folder:
 
 ```sh
-python tools/asar.py x "<Glorious CORE>/resources/app.asar" extracted out/main/
+bunx @electron/asar extract-file "<Glorious CORE>/resources/app.asar" out/main/index.js
 ```
 
-In `extracted/out/main/index.js`, search for your mouse's name. Its definition gives the VID, PIDs and HID collections, and `DeviceProductIdHandlerMap` near the end says which handler class speaks to it. Then:
+In `index.js`, search for your mouse's name. Its definition gives the VID, PIDs and HID collections, and `DeviceProductIdHandlerMap` near the end says which handler class speaks to it. Then:
 
-1. Add `src/devices/<mouse>.rs` with its IDs, settings, packet builders and a `run` for the commands. The two existing mice are the templates: one sends whole groups of settings at once, the other one setting per command.
-2. Register it in the `Model` enum in `src/devices/mod.rs` and add its section to `Config` in `src/config.rs`.
+1. Add `src/devices/<mouse>.rs` with its IDs, its packet builders, and its settings laid out the way the mouse keeps them. Then write an `impl Mouse` for it (the trait is in `src/devices/mouse.rs`): `profile_mut` says where each setting lives, and `send` and `switch` say how settings reach the mouse. You don't write any commands, they're shared. Start from whichever existing mouse is closer. The Model O 2 keeps everything per profile and sends settings in groups. The Model O keeps some settings for the whole mouse and sends one setting per command.
+2. Register it in the `Model` enum and in `run` in `src/devices/mod.rs`, and add its section to `Config` in `src/config.rs`.
 3. Add `defaults/<mouse>.toml`.
 4. Add `tools/golden_<mouse>.ts`, which runs CORE's own packet builders on fixed inputs, and check your builders against its output in `tests/<mouse>.rs`.
 5. Add its IDs to the udev rule above.
@@ -160,8 +160,8 @@ If your mouse uses a handler that's already here, it may only need its IDs and l
 To regenerate them (needs a CORE install and [bun](https://bun.sh)):
 
 ```sh
-bun tools/golden_model_o2_wireless.ts extracted/out/main/index.js > tests/golden/model_o2_wireless.json
-bun tools/golden_model_o_wireless.ts extracted/out/main/index.js > tests/golden/model_o_wireless.json
+bun tools/golden_model_o2_wireless.ts index.js > tests/golden/model_o2_wireless.json
+bun tools/golden_model_o_wireless.ts index.js > tests/golden/model_o_wireless.json
 ```
 
 ## License

@@ -1,15 +1,17 @@
 pub mod model_o2_wireless;
 pub mod model_o_wireless;
+pub mod mouse;
 
 use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use hidapi::HidApi;
 
-use crate::cli::Command;
+use self::mouse::Mouse;
+use crate::cli::MouseCommand;
 use crate::config::Config;
 use crate::hid;
-use crate::hid::Ids;
+use crate::hid::IDs;
 use crate::hid::Link;
 use crate::hid::Transport;
 use crate::types::ProfileSlot;
@@ -27,49 +29,17 @@ impl Model {
 
     pub const fn name(self) -> &'static str {
         match self {
-            Self::ModelO2Wireless => "Model O 2 Wireless",
-            Self::ModelOWireless => "Model O Wireless",
+            Self::ModelO2Wireless => ModelO2Wireless::NAME,
+            Self::ModelOWireless => ModelOWireless::NAME,
         }
     }
 
-    pub const fn ids(self) -> Ids {
+    pub const fn ids(self) -> IDs {
         match self {
-            Self::ModelO2Wireless => model_o2_wireless::IDS,
-            Self::ModelOWireless => model_o_wireless::IDS,
+            Self::ModelO2Wireless => ModelO2Wireless::IDS,
+            Self::ModelOWireless => ModelOWireless::IDS,
         }
     }
-}
-
-pub fn connected(api: &HidApi) -> Vec<(Model, Transport)> {
-    Model::ALL
-        .into_iter()
-        .flat_map(|m| [Transport::Usb, Transport::Dongle].map(|t| (m, t)))
-        .filter(|(m, t)| m.ids().present(api, *t))
-        .collect()
-}
-
-// the cable wins over the dongle: with both plugged in, the mouse talks over the cable
-pub fn choose(api: &HidApi, model: Option<Model>, via: Option<Transport>) -> Result<(Model, Transport)> {
-    let found: Vec<(Model, Transport)> = connected(api)
-        .into_iter()
-        .filter(|(m, t)| model.is_none_or(|x| x == *m) && via.is_none_or(|x| x == *t))
-        .collect();
-
-    let Some(&first) = found.first() else {
-        let what = model.map_or("supported Glorious mouse", Model::name);
-        let how = via.map_or_else(String::new, |t| format!(" over {t}"));
-        bail!("no {what} found{how}");
-    };
-
-    if found.iter().any(|(m, _)| *m != first.0) {
-        let names: Vec<&str> = found.iter().map(|(m, _)| m.name()).collect();
-        bail!(
-            "several mice are connected ({}), pick one with --model",
-            names.join(", ")
-        );
-    }
-
-    Ok(first)
 }
 
 pub enum Out {
@@ -86,7 +56,7 @@ impl Out {
     pub const fn transport(&self) -> Transport {
         match self {
             Self::Live(link) => link.transport,
-            Self::DryRun(t) => *t,
+            Self::DryRun(transport) => *transport,
         }
     }
 
@@ -98,12 +68,12 @@ impl Out {
     }
 
     pub fn send<P: AsRef<[u8]>>(&self, label: &str, packets: &[P], delay_ms: u64) -> Result<()> {
-        for p in packets {
+        for packet in packets {
             match self {
                 Self::Live(link) => link
-                    .send(p.as_ref(), delay_ms)
+                    .send(packet.as_ref(), delay_ms)
                     .with_context(|| format!("setting {label}"))?,
-                Self::DryRun(_) => println!("{label:>11}: {}", hid::hex(p.as_ref())),
+                Self::DryRun(_) => println!("{label:>11}: {}", hid::hex(packet.as_ref())),
             }
         }
 
@@ -111,15 +81,48 @@ impl Out {
     }
 }
 
-pub fn run(model: Model, cmd: &Command, cfg: &mut Config, out: &Out, profile: Option<ProfileSlot>) -> Result<()> {
-    match model {
-        Model::ModelO2Wireless => {
-            model_o2_wireless::run(cmd, cfg.model_o2_wireless.get_or_insert_default(), out, profile)
-        }
-        Model::ModelOWireless => model_o_wireless::run(cmd, cfg.model_o_wireless.get_or_insert_default(), out, profile),
-    }
+type ModelO2Wireless = model_o2_wireless::Settings;
+type ModelOWireless = model_o_wireless::Settings;
+
+pub fn connected(api: &HidApi) -> Vec<(Model, Transport)> {
+    Model::ALL
+        .into_iter()
+        .flat_map(|model| [Transport::USB, Transport::Dongle].map(|transport| (model, transport)))
+        .filter(|(model, transport)| model.ids().present(api, *transport))
+        .collect()
 }
 
-pub fn unsupported(model: Model, what: &str) -> anyhow::Error {
-    anyhow::anyhow!("the {} has no {what}", model.name())
+// with both plugged in, the mouse talks over the cable
+pub fn choose(api: &HidApi, model: Option<Model>, via: Option<Transport>) -> Result<(Model, Transport)> {
+    let found: Vec<(Model, Transport)> = connected(api)
+        .into_iter()
+        .filter(|(found_model, found_transport)| {
+            model.is_none_or(|wanted| wanted == *found_model) && via.is_none_or(|wanted| wanted == *found_transport)
+        })
+        .collect();
+
+    let Some(&first) = found.first() else {
+        let what = model.map_or("supported Glorious mouse", Model::name);
+        let how = via.map_or_else(String::new, |transport| format!(" over {transport}"));
+        bail!("no {what} found{how}");
+    };
+
+    if found.iter().any(|(found_model, _)| *found_model != first.0) {
+        let names: Vec<&str> = found.iter().map(|(found_model, _)| found_model.name()).collect();
+        bail!(
+            "several mice are connected ({}), pick one with --model",
+            names.join(", ")
+        );
+    }
+
+    Ok(first)
+}
+
+// the only place that needs to know every mouse
+// the rest goes through the Mouse trait
+pub fn run(model: Model, cmd: &MouseCommand, cfg: &mut Config, out: &Out, profile: Option<ProfileSlot>) -> Result<()> {
+    match model {
+        Model::ModelO2Wireless => mouse::run(cfg.model_o2_wireless.get_or_insert_default(), cmd, out, profile),
+        Model::ModelOWireless => mouse::run(cfg.model_o_wireless.get_or_insert_default(), cmd, out, profile),
+    }
 }
