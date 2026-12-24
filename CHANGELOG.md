@@ -2,7 +2,7 @@
 
 All notable changes to gloriousctl.
 
-## [Unreleased]
+## [0.2.0] - 2026-12-24
 
 ### Added
 
