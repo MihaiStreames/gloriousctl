@@ -13,6 +13,7 @@ install-updater    = false
 allow-dirty        = ["ci"]
 
 [dist.dependencies.apt]
+libssl-dev  = "*"
 libudev-dev = "*"
 
 [dist.github-action-commits]

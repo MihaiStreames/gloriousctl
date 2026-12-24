@@ -29,13 +29,24 @@ export const device = (method: string, profileIndex: number, extra: object = {},
   rendererState: { productId, currentProfileData: { id: `p${profileIndex}`, ...extra } },
 });
 
+// prints the packets one protocol's products build
+// they have to build the same ones so a single fixture covers them all
+export const print = (products: string[], packets: (product: string) => Record<string, string[]>) => {
+  const [first, ...others] = products.map((product) => JSON.stringify(packets(product), null, 1));
+
+  const odd = others.findIndex((other) => other !== first);
+  if (odd >= 0) throw new Error(`${products[odd + 1]} does not build the same packets as ${products[0]}`);
+
+  console.log(first);
+};
+
 const path = process.argv[2];
 if (!path) throw new Error("pass the path to core's out/main/index.js");
 const source = readFileSync(path, "utf8");
 
 const enumStub = new Proxy({}, { get: (_target, key) => key });
 
-const grab = (start: string) => {
+export const grab = (start: string) => {
   const at = source.indexOf(start);
   if (at < 0) throw new Error(`not found in core's code: ${start}`);
 

@@ -1,5 +1,6 @@
 // usage: bun tools/golden_model_o_wireless.ts index.js > tests/golden/model_o_wireless.json
-import { build, device, hex, METHODS, rgb } from "./core";
+
+import { build, device, hex, METHODS, print, rgb } from "./core";
 
 const perfSteps = [
   "PrepareDPIStagesForDeviceBuffer",
@@ -32,11 +33,17 @@ const core = build(
   ["PresetLightingEffectIdentifier", "PresetLightingEffectIdentifier_Mouse", "DeviceProductIdentifier"],
 );
 
-const PRODUCT = "ModelOWireless";
+const PRODUCTS = [
+  "ModelOWireless",
+  "ModelOMinusWireless",
+  "ModelOProWireless",
+  "ModelDWireless",
+  "ModelDMinusWireless",
+  "ModelDProWireless",
+  "SeriesOneProWireless",
+];
 
 const padded = (packet: Buffer) => hex(Buffer.concat([packet, Buffer.alloc(65 - packet.length)]));
-
-const golden: Record<string, string[]> = {};
 
 // prettier-ignore
 const lightingCases = [
@@ -54,26 +61,6 @@ const lightingCases = [
     colors: [] },
 ];
 
-for (const lighting of lightingCases) {
-  const state = {
-    effectIdentifier: lighting.effect,
-    colors: lighting.colors.map(rgb),
-    speed: lighting.speed,
-    brightness: lighting.brightness,
-    wirelessBrightness: lighting.wireless ?? lighting.brightness,
-    separateWiredAndWirelessBrightness: lighting.wireless !== null,
-  };
-
-  const mouse = device(METHODS.dongle, lighting.profile, {}, PRODUCT);
-  const [effect, wired, wireless] = [Buffer.alloc(65), Buffer.alloc(65), Buffer.alloc(65)];
-
-  core.PrepareLEDEffectAndColorsBuffer(mouse, effect, state);
-  core.PrepareLEDBrightnessWiredBuffer(wired, state);
-  core.PrepareLEDBrightnessWirelessBuffer(wireless, state);
-
-  golden[`lighting_${lighting.name}`] = [effect, wired, wireless].map(padded);
-}
-
 // prettier-ignore
 const perfCases = [
   { name: "default", profile: 0, active: 2, polling: 1000, lod: 2, debounce: 2,
@@ -87,39 +74,63 @@ const perfCases = [
     stages: [[1600, "#FFFFFF"]] },
 ];
 
-for (const perf of perfCases) {
-  const state = {
-    DpiStage: perf.stages.map(([value, color]) => ({ value, color })),
-    dpiSelectIndex: perf.active,
-    pollingrate: perf.polling,
-    LodValue: perf.lod,
-    DebounceValue: perf.debounce,
-    MotionSyncFlag: false,
-  };
+print(PRODUCTS, (product) => {
+  const golden: Record<string, string[]> = {};
 
-  const mouse = device(METHODS.dongle, perf.profile, {}, PRODUCT);
+  for (const lighting of lightingCases) {
+    const state = {
+      effectIdentifier: lighting.effect,
+      colors: lighting.colors.map(rgb),
+      speed: lighting.speed,
+      brightness: lighting.brightness,
+      wirelessBrightness: lighting.wireless ?? lighting.brightness,
+      separateWiredAndWirelessBrightness: lighting.wireless !== null,
+    };
 
-  golden[`perf_${perf.name}`] = perfSteps.map((step) => {
-    const packet = Buffer.alloc(65);
-    core[step](mouse, packet, state);
-    return padded(packet);
-  });
-}
+    const mouse = device(METHODS.dongle, lighting.profile, {}, product);
+    const [effect, wired, wireless] = [Buffer.alloc(65), Buffer.alloc(65), Buffer.alloc(65)];
 
-for (const profile of [0, 2]) {
-  const packet = Buffer.alloc(8);
-  core.PrepareChangeProfileBuffer$1(device(METHODS.dongle, 0, {}, PRODUCT), packet, `p${profile}`);
-  golden[`profile_${profile}`] = [padded(packet)];
-}
+    core.PrepareLEDEffectAndColorsBuffer(mouse, effect, state);
+    core.PrepareLEDBrightnessWiredBuffer(wired, state);
+    core.PrepareLEDBrightnessWirelessBuffer(wireless, state);
 
-const battery = Buffer.alloc(7);
-core.PrepareBatteryStatsBuffer(battery);
-golden.battery_query = [padded(battery)];
+    golden[`lighting_${lighting.name}`] = [effect, wired, wireless].map(padded);
+  }
 
-for (const [transport, method] of Object.entries(METHODS)) {
-  const packet = Buffer.alloc(7);
-  core.PrepareReadFWVersionBuffer(packet, device(method, 0, {}, PRODUCT));
-  golden[`firmware_query_${transport}`] = [padded(packet)];
-}
+  for (const perf of perfCases) {
+    const state = {
+      DpiStage: perf.stages.map(([value, color]) => ({ value, color })),
+      dpiSelectIndex: perf.active,
+      pollingrate: perf.polling,
+      LodValue: perf.lod,
+      DebounceValue: perf.debounce,
+      MotionSyncFlag: false,
+    };
 
-console.log(JSON.stringify(golden, null, 1));
+    const mouse = device(METHODS.dongle, perf.profile, {}, product);
+
+    golden[`perf_${perf.name}`] = perfSteps.map((step) => {
+      const packet = Buffer.alloc(65);
+      core[step](mouse, packet, state);
+      return padded(packet);
+    });
+  }
+
+  for (const profile of [0, 2]) {
+    const packet = Buffer.alloc(8);
+    core.PrepareChangeProfileBuffer$1(device(METHODS.dongle, 0, {}, product), packet, `p${profile}`);
+    golden[`profile_${profile}`] = [padded(packet)];
+  }
+
+  const battery = Buffer.alloc(7);
+  core.PrepareBatteryStatsBuffer(battery);
+  golden.battery_query = [padded(battery)];
+
+  for (const [transport, method] of Object.entries(METHODS)) {
+    const packet = Buffer.alloc(7);
+    core.PrepareReadFWVersionBuffer(packet, device(method, 0, {}, product));
+    golden[`firmware_query_${transport}`] = [padded(packet)];
+  }
+
+  return golden;
+});

@@ -57,16 +57,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@5b842231ba77f5c045dba54ac5560fed2db780e2 # nightly (pinned 2026-04-30)
-        with:
-          components: rustfmt, clippy
+      # the one in rust-toolchain.toml
+      - run: rustup toolchain install --no-self-update
 
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/master' }}
 
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libudev-dev pkg-config
+        run: sudo apt-get update && sudo apt-get install -y libudev-dev libssl-dev pkg-config
 
       - run: cargo fmt --all -- --check
       - run: cargo clippy --locked --all-targets -- -D warnings

@@ -1,40 +1,20 @@
 use super::*;
+use crate::devices::Model;
+use crate::devices::mouse;
+use crate::support::FakeMouse;
+use crate::support::colors;
+use crate::support::command;
 use crate::support::golden;
 use crate::support::hexes;
-use crate::types::RGB;
-use crate::types::dpi::DPI;
-use crate::types::dpi::DPIStage;
+use crate::support::percent;
+use crate::support::slot;
+use crate::support::stages;
 
-// glorious core's defaults: 400 / 800 / 1600 / 3200 with 1600 active
 const CORE_STAGES: [(u32, &str); 4] = [(400, "FFA40D"), (800, "26B4FF"), (1600, "FF2626"), (3200, "18B30A")];
-
 const TRANSPORTS: [(Transport, &str); 2] = [(Transport::USB, "usb"), (Transport::Dongle, "dongle")];
 
 fn fixture() -> std::collections::BTreeMap<String, Vec<String>> {
     golden(include_str!("golden/model_o2_wireless.json"))
-}
-
-fn slot(number: u8) -> ProfileSlot {
-    ProfileSlot::try_from(number).unwrap()
-}
-
-fn percent(number: u8) -> Percent {
-    Percent::try_from(number).unwrap()
-}
-
-fn colors(list: &[&str]) -> LEDColors {
-    LEDColors::try_from(list.iter().map(|color| color.parse().unwrap()).collect::<Vec<RGB>>()).unwrap()
-}
-
-fn stages(list: &[(u32, &str)], active: u8) -> Stages {
-    let stages = list
-        .iter()
-        .map(|(dpi, color)| DPIStage {
-            dpi: DPI::try_from(*dpi).unwrap(),
-            color: color.parse().unwrap(),
-        })
-        .collect();
-    Stages::new(stages, active).unwrap()
 }
 
 #[test]
@@ -71,6 +51,28 @@ fn lighting_matches_glorious_core() {
                 speed: percent(0),
                 brightness: percent(0),
                 wireless_brightness: Some(percent(47)),
+            },
+        ),
+        (
+            "dim1",
+            1,
+            Lighting {
+                effect: Effect::Solid,
+                colors: colors(&["ff0000"]),
+                speed: percent(4),
+                brightness: percent(1),
+                wireless_brightness: Some(percent(4)),
+            },
+        ),
+        (
+            "dim5",
+            1,
+            Lighting {
+                effect: Effect::Solid,
+                colors: colors(&["ff0000"]),
+                speed: percent(5),
+                brightness: percent(5),
+                wireless_brightness: Some(percent(0)),
             },
         ),
         (
@@ -138,6 +140,18 @@ fn performance_matches_glorious_core() {
             },
         ),
         (
+            "polling250",
+            1,
+            Performance {
+                dpi: stages(&[(1600, "FFFFFF")], 1),
+                polling_rate: PollingRate::Hz250,
+                lift_off_mm: LiftOff::Mm1,
+                debounce_ms: Debounce::try_from(2).unwrap(),
+                motion_sync: false,
+                sleep_minutes: SleepTimer::try_from(0).unwrap(),
+            },
+        ),
+        (
             "one",
             3,
             Performance {
@@ -196,11 +210,75 @@ fn battery_out_of_range_is_not_a_battery_event() {
             charging: true
         }))
     );
+    assert!(matches!(parse_event(&[6, 0xFB, 0]), Some(Event::Battery(_))));
+    assert!(matches!(parse_event(&[6, 0xFB, 100]), Some(Event::Battery(_))));
     assert!(matches!(parse_event(&[6, 0xFB, 101, 0]), Some(Event::Unknown(_))));
+}
+
+#[test]
+fn profile_and_button_events_parse() {
+    assert_eq!(parse_event(&[6, 0xF6, 2]), Some(Event::ProfileChanged(2)));
+    assert_eq!(parse_event(&[6, 0xF9, 0x80, 3]), Some(Event::ShortcutButton(3)));
+    assert!(matches!(parse_event(&[6, 0xF9, 0x7F, 3]), Some(Event::Unknown(_))));
 }
 
 #[test]
 fn other_report_ids_and_short_reports_are_ignored() {
     assert_eq!(parse_event(&[3, 0xFB, 87]), None);
     assert_eq!(parse_event(&[6, 0xFB]), None);
+}
+
+fn out(mouse: &FakeMouse, transport: Transport) -> Out {
+    Out {
+        model: Model::ModelO2Wireless,
+        transport,
+        link: Some(Box::new(mouse.clone())),
+    }
+}
+
+#[test]
+fn the_firmware_version_is_the_usb_revision_in_hex() {
+    let out = out(&FakeMouse::default(), Transport::USB);
+    let version = Settings::default().firmware(&out).unwrap();
+    assert_eq!(version.as_deref(), Some("265"));
+}
+
+// command and the wait after it
+#[test]
+fn commands_send_the_right_packets_in_order() {
+    let usb = (
+        vec![(CMD_PERFORMANCE, 150), (CMD_SLEEP, 150)],
+        vec![(CMD_LIGHTING, 100)],
+    );
+    let dongle = (
+        vec![
+            (CMD_PERFORMANCE, 150),
+            (CMD_PERFORMANCE, 150),
+            (CMD_PERFORMANCE, 150),
+            (CMD_PERFORMANCE, 150),
+            (CMD_SLEEP, 150),
+        ],
+        vec![(CMD_LIGHTING, 50); 3],
+    );
+    let switch = vec![(CMD_PROFILE, 550)];
+
+    for (transport, (performance, lighting)) in [(Transport::USB, usb), (Transport::Dongle, dongle)] {
+        let profile = [&performance[..], &lighting].concat();
+
+        for (text, want) in [
+            ("dpi --stages 400,800 --active 2", performance.clone()),
+            ("perf --sleep 5", performance.clone()),
+            ("led --speed 10", lighting.clone()),
+            ("led --brightness 10", lighting.clone()),
+            ("switch 2", switch.clone()),
+            ("apply", [&profile.repeat(3)[..], &switch].concat()),
+        ] {
+            let mouse = FakeMouse::default();
+            mouse::run(&mut Settings::default(), &command(text), &out(&mouse, transport), None).unwrap();
+
+            let sent = mouse.sent();
+            let sent: Vec<_> = sent.iter().map(|(packet, delay)| (packet[1], *delay)).collect();
+            assert_eq!(sent, want, "{text} over {transport}");
+        }
+    }
 }

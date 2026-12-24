@@ -29,7 +29,7 @@ const STYLES: Styles = Styles::styled()
 
 const GLOBAL: &str = "Global options";
 
-const O2_ONLY: &str = "Model O 2 Wireless only";
+const O2_ONLY: &str = "Model O 2 / O 2 Mini / D 2 Wireless only";
 
 const BRIGHTNESS: &str = "Brightness";
 
@@ -73,7 +73,7 @@ pub enum Command {
     Mouse(MouseCommand),
 }
 
-// the commands that talk to a mouse, kept apart so they can't reach the mouse without one
+// the commands that need a mouse
 #[derive(Subcommand)]
 pub enum MouseCommand {
     /// Send the saved settings to the mouse (all profiles, or only --profile)
@@ -86,20 +86,25 @@ pub enum MouseCommand {
     },
     /// Set DPI stages and their indicator colors
     ///
-    /// Up to 6 stages, each from 100 to the sensor's limit in steps of 50. The limit is 26000 on the Model O 2 Wireless
-    /// and 19000 on the Model O Wireless.
+    /// Up to 6 stages, each from 100 to the sensor's limit in steps of 50. The limit is 26000 on the O 2, O 2 Mini and
+    /// D 2, and 19000 on the others.
     DPI(DPIArgs),
     /// Set polling rate, debounce and the other sensor settings
     Perf(PerfArgs),
     /// Set the LED effect, colors, speed and brightness
     LED(LEDArgs),
+    /// Check whether Glorious has newer firmware
+    ///
+    /// Asks Glorious's server, and only when you run this. It only checks and links to the update: installing it
+    /// still takes Glorious's updater.
+    Firmware,
     /// Ask the mouse for its battery level and firmware version
     ///
-    /// Model O Wireless only: the Model O 2 Wireless reports its battery on its own, see `gloriousctl watch`.
+    /// Not on the O 2, O 2 Mini and D 2: they report their battery on their own, see `gloriousctl watch`.
     Status,
     /// Print the messages the mouse sends on its own
     ///
-    /// Model O 2 Wireless only: battery level, profile changes and shortcut button presses.
+    /// O 2, O 2 Mini and D 2 only: battery level, profile changes and shortcut button presses.
     Watch {
         /// Stop after this many seconds [default: run until Ctrl+C]
         #[arg(long)]
@@ -110,7 +115,7 @@ pub enum MouseCommand {
 impl MouseCommand {
     /// Whether the command edits the saved settings, so they need writing back
     pub const fn changes_settings(&self) -> bool {
-        !matches!(self, Self::Status | Self::Watch { .. })
+        !matches!(self, Self::Firmware | Self::Status | Self::Watch { .. })
     }
 }
 
@@ -181,7 +186,6 @@ pub struct LEDArgs {
 }
 
 impl LEDArgs {
-    // --same-brightness clears it, --wireless-brightness sets it, neither keeps it
     pub const fn wireless_change(&self, current: Option<Percent>) -> Option<Percent> {
         if self.same_brightness {
             None

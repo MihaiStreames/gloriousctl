@@ -1,6 +1,7 @@
 mod cli;
 mod config;
 mod devices;
+mod firmware;
 mod hid;
 mod types;
 
@@ -22,31 +23,42 @@ fn main() -> Result<()> {
         Some(path) => path.clone(),
         None => config::default_path()?,
     };
-    let mut cfg = Config::load(&path)?;
 
-    let cmd = match cli.command {
-        Command::List => return list(),
-        Command::Show => return show(&path, &cfg),
-        Command::Mouse(cmd) => cmd,
-    };
+    match &cli.command {
+        Command::List => list(),
+        Command::Show => show(&path, &Config::load(&path)?),
+        Command::Mouse(cmd) => {
+            let mut cfg = Config::load(&path)?;
+            let out = open(&cli)?;
+            devices::run(cmd, &mut cfg, &out, cli.profile)?;
 
-    // a dry run needs no mouse, so it needs to be told which one
-    let (model, out) = if cli.dry_run {
+            if cmd.changes_settings() && !cli.dry_run {
+                cfg.save(&path)?;
+            }
+
+            Ok(())
+        }
+    }
+}
+
+fn open(cli: &CLI) -> Result<Out> {
+    // a dry run can't look for a mouse
+    if cli.dry_run {
         let model = cli.model.unwrap_or(Model::ModelO2Wireless);
-        (model, Out::DryRun(cli.via.unwrap_or(Transport::USB)))
-    } else {
-        let api = HidApi::new()?;
-        let (model, transport) = devices::choose(&api, cli.model, cli.via)?;
-        (model, Out::open(&api, model, transport)?)
-    };
-
-    devices::run(model, &cmd, &mut cfg, &out, cli.profile)?;
-
-    if cmd.changes_settings() && !cli.dry_run {
-        cfg.save(&path)?;
+        return Ok(Out::dry_run(model, cli.via.unwrap_or(Transport::USB)));
     }
 
-    Ok(())
+    let api = HidApi::new()?;
+    let (model, transport) = devices::choose(devices::connected(&api), cli.model, cli.via)?;
+
+    if !model.tested() {
+        eprintln!(
+            "warning: the {} is untested: its packets match Glorious CORE's, but nobody has tried them on a real one",
+            model.name()
+        );
+    }
+
+    Out::open(&api, model, transport)
 }
 
 fn show(path: &Path, cfg: &Config) -> Result<()> {
@@ -60,24 +72,23 @@ fn list() -> Result<()> {
     let api = HidApi::new()?;
     let mut any = false;
 
-    for model in Model::ALL {
-        let ids = model.ids();
-
-        for device in api.device_list() {
-            let Some(transport) = ids.transport_of(device) else {
+    for model in Model::all() {
+        for info in api.device_list() {
+            let Some(transport) = model.ids().transport_of(info) else {
                 continue;
             };
             any = true;
 
+            let tag = if model.tested() { "" } else { "  (untested)" };
             println!(
-                "{:<18} {transport:<6} {:04x}:{:04x} interface {} usage {:04x}:{:04x}  {}",
+                "{:<23} {transport:<6} {:04x}:{:04x} interface {} usage {:04x}:{:04x}  {}{tag}",
                 model.name(),
-                device.vendor_id(),
-                device.product_id(),
-                device.interface_number(),
-                device.usage_page(),
-                device.usage(),
-                device.path().to_string_lossy()
+                info.vendor_id(),
+                info.product_id(),
+                info.interface_number(),
+                info.usage_page(),
+                info.usage(),
+                info.path().to_string_lossy()
             );
         }
     }

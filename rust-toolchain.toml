@@ -1,2 +1,4 @@
+# rustfmt.toml needs nightly, the date keeps new lints from breaking ci
 [toolchain]
-channel = "nightly"
+channel    = "nightly-2026-12-10"
+components = ["clippy", "rustfmt"]

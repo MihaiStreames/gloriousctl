@@ -17,7 +17,7 @@ pub use number::Percent;
 pub use number::ProfileSlot;
 pub use number::SleepTimer;
 
-// clap parses through FromStr: read the number, then let the type check it
+// lets clap read a number, then the type checks it
 fn parse_number<N, T>(text: &str, what: &str) -> Result<T, String>
 where
     N: std::str::FromStr,

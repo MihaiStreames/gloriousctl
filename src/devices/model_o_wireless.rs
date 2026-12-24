@@ -1,6 +1,7 @@
 use std::thread::sleep;
 use std::time::Duration;
 
+use anyhow::Context;
 use anyhow::Result;
 use anyhow::bail;
 use serde::Deserialize;
@@ -10,7 +11,7 @@ use super::Out;
 use super::mouse::Mouse;
 use super::mouse::Part;
 use super::mouse::ProfileMut;
-use super::mouse::unsupported;
+use crate::hid;
 use crate::hid::IDs;
 use crate::hid::Transport;
 use crate::hid::Usage;
@@ -24,21 +25,6 @@ use crate::types::PollingRate;
 use crate::types::ProfileSlot;
 use crate::types::RGB;
 
-pub const IDS: IDs = IDs {
-    vid: 0x258A,
-    usb: 0x2011,
-    dongle: 0x2022,
-    write: Usage {
-        page: 0xFFFF,
-        id: 0x0000,
-    },
-    read: Usage {
-        page: 0x000C,
-        id: 0x0001,
-    },
-    vendor_interface: 2,
-};
-
 const REPORT_ID: u8 = 0x00;
 const PACKET_LEN: usize = 65;
 
@@ -50,7 +36,24 @@ const PERFORMANCE_DELAYS: [u64; 7] = [30, 30, 30, 120, 30, 50, 50];
 pub type Packet = [u8; PACKET_LEN];
 pub type Stages = DPIStages<19_000>;
 
-// the polling rate and the brightness are kept once for the whole mouse, not per profile
+pub const fn ids(usb: u16, dongle: u16) -> IDs {
+    IDs {
+        vid: 0x258A,
+        usb,
+        dongle,
+        write: Usage {
+            page: 0xFFFF,
+            id: 0x0000,
+        },
+        read: Usage {
+            page: 0x000C,
+            id: 0x0001,
+        },
+        vendor_interface: 2,
+    }
+}
+
+// polling rate and brightness are for the whole mouse
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
     pub active_profile: ProfileSlot,
@@ -77,9 +80,6 @@ impl Default for Settings {
 }
 
 impl Mouse for Settings {
-    const NAME: &'static str = "Model O Wireless";
-    const IDS: IDs = IDS;
-
     fn active_profile(&self) -> ProfileSlot {
         self.active_profile
     }
@@ -88,7 +88,7 @@ impl Mouse for Settings {
         self.active_profile = slot;
     }
 
-    // glorious core's lift-off choice does nothing here
+    // core's lift-off choice does nothing here
     // the mouse has no motion sync or sleep timer to set
     fn profile_mut(&mut self, slot: ProfileSlot) -> ProfileMut<'_> {
         let Profile { performance, lighting } = &mut self.profiles[slot.index()];
@@ -126,7 +126,7 @@ impl Mouse for Settings {
         Ok(())
     }
 
-    // glorious core sends the profile's lighting again after switching to it
+    // core resends the lighting after a switch
     fn switch(&self, out: &Out, slot: ProfileSlot) -> Result<()> {
         send(out, "profile", &profile_packet(slot), 50)?;
         send(
@@ -148,39 +148,39 @@ impl Mouse for Settings {
         self.switch(out, self.active_profile)
     }
 
+    fn firmware(&self, out: &Out) -> Result<Option<String>> {
+        let Some(reply) = query(out, "firmware", &firmware_query(out.transport), 60)? else {
+            return Ok(None);
+        };
+
+        parse_firmware(&reply)
+            .map(Some)
+            .with_context(|| format!("unexpected firmware reply {}", hid::hex(&reply)))
+    }
+
     fn status(&self, out: &Out) -> Result<()> {
         if let Some(reply) = query(out, "battery", &battery_query(), 60)? {
             match parse_battery(&reply) {
                 Some(battery) => println!("{battery}"),
-                None => println!("battery: unexpected reply {}", crate::hid::hex(&reply)),
+                None => println!("battery: unexpected reply {}", hid::hex(&reply)),
             }
         }
 
-        if let Some(reply) = query(out, "firmware", &firmware_query(out.transport()), 60)? {
-            let which = match out.transport() {
-                Transport::USB => "mouse",
-                Transport::Dongle => "dongle",
-            };
-
-            match parse_firmware(&reply) {
-                Some(version) => println!("{which} firmware {version}"),
-                None => println!("firmware: unexpected reply {}", crate::hid::hex(&reply)),
-            }
+        if let Some(version) = self.firmware(out)? {
+            println!("{} firmware {version}", out.transport.endpoint());
         }
 
         Ok(())
     }
 
-    fn watch(&self, _out: &Out, _seconds: Option<u64>) -> Result<()> {
-        Err(unsupported::<Self>(
-            "messages of its own to watch; ask it with `gloriousctl status`",
-        ))
+    fn watch(&self, out: &Out, _seconds: Option<u64>) -> Result<()> {
+        Err(out.unsupported("messages of its own to watch; ask it with `gloriousctl status`"))
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
-    // flattened so config files keep the layout they had before the split
+    // flattened to keep the old file layout
     #[serde(flatten)]
     pub performance: Performance,
     pub lighting: Lighting,
@@ -253,7 +253,7 @@ pub fn brightness_packets(wired: Percent, wireless: Option<Percent>) -> [Packet;
     ]
 }
 
-// the same seven commands, in the same order, as glorious core
+// same commands and order as core
 pub fn performance_packets(slot: ProfileSlot, performance: &Performance, polling_rate: PollingRate) -> [Packet; 7] {
     let stages = performance.dpi.stages();
     let count = stages.len() as u8;
@@ -272,12 +272,14 @@ pub fn performance_packets(slot: ProfileSlot, performance: &Performance, polling
     [
         packet(TO_MOUSE, count * 4 + 2, 1, 0x01, &dpi),
         packet(TO_MOUSE, 19, 2, 0x01, &colors),
-        // lift-off: glorious core sends 1 for both of its choices on this mouse
+
+        // lift-off, core sends 1 for both choices
         packet(TO_MOUSE, 1, 1, 0x08, &[1]),
         packet(TO_MOUSE, 2, 1, 0x02, &[slot.get(), performance.dpi.active_stage()]),
         packet(TO_MOUSE, 1, 1, 0x00, &[polling_code(polling_rate)]),
         packet(TO_MOUSE, 2, 0, 0x08, &[slot.get(), performance.debounce_ms.get()]),
-        // motion sync: 0xff means not supported
+
+        // motion sync, 0xff means not supported
         packet(TO_MOUSE, 2, 1, 0x09, &[0xFF, 0]),
     ]
 }
@@ -294,7 +296,7 @@ pub fn firmware_query(transport: Transport) -> Packet {
     packet(target, 3, 0, 0x81, &[])
 }
 
-// replies keep hidapi's report id byte in front, then the status, then the command echoed back
+// report id, status, then the command echoed back
 pub const fn status(reply: &Packet) -> Status {
     match reply[1] {
         0xA1 => Status::Ok,
@@ -317,6 +319,13 @@ pub fn parse_firmware(reply: &Packet) -> Option<String> {
         .then(|| format!("{}.{}.{}.{}", reply[7], reply[8], reply[9], reply[10]))
 }
 
+// settings come back whole, queries only with their name
+fn answers(reply: &Packet, packet: &Packet) -> bool {
+    let is_query = packet[6] & 0x80 != 0;
+    let data = if is_query { 0 } else { usize::from(packet[4]) };
+    reply[5..7 + data] == packet[5..7 + data]
+}
+
 fn packet(target: u8, len: u8, class: u8, cmd: u8, data: &[u8]) -> Packet {
     let mut packet = [0u8; PACKET_LEN];
     packet[3..7].copy_from_slice(&[target, len, class, cmd]);
@@ -333,7 +342,7 @@ const fn polling_code(rate: PollingRate) -> u8 {
     }
 }
 
-// higher is slower on the mouse; rave and wave run on a finer scale
+// higher is slower, rave and wave have a finer scale
 const fn speed_code(effect: Effect, speed: Percent) -> u8 {
     let inverse = 105 - speed.get();
     match effect {
@@ -346,7 +355,7 @@ const fn brightness_code(brightness: Percent) -> u8 {
     (brightness.get() as u16 * 255 / 100) as u8
 }
 
-// sends one command and waits for the mouse to report how it went; a dry run only prints it
+// sends a command and waits for the mouse to take it
 fn query(out: &Out, label: &str, packet: &Packet, delay_ms: u64) -> Result<Option<Packet>> {
     let Some(link) = out.link() else {
         out.send(label, &[packet], 0)?;
@@ -360,8 +369,9 @@ fn query(out: &Out, label: &str, packet: &Packet, delay_ms: u64) -> Result<Optio
     for _ in 0..10 {
         match status(&reply) {
             Status::Busy | Status::MouseUnreachable => sleep(Duration::from_millis(40)),
-            Status::Failed => link.send(packet, delay_ms)?,
-            Status::Ok | Status::Other(_) => return Ok(Some(reply)),
+            Status::Ok | Status::Other(_) if answers(&reply, packet) => return Ok(Some(reply)),
+            // refused, or dropped and this is still an older reply
+            _ => link.send(packet, delay_ms)?,
         }
 
         reply = link.read_reply(REPORT_ID)?;
@@ -369,6 +379,7 @@ fn query(out: &Out, label: &str, packet: &Packet, delay_ms: u64) -> Result<Optio
 
     match status(&reply) {
         Status::MouseUnreachable => bail!("the dongle cannot reach the mouse: is it switched on and in range?"),
+        Status::Ok => bail!("the mouse did not answer the {label} command"),
         last => bail!("the mouse did not accept the {label} command ({last:?})"),
     }
 }

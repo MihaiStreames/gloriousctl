@@ -5,7 +5,7 @@ use crate::cli::DPIArgs;
 use crate::cli::LEDArgs;
 use crate::cli::MouseCommand;
 use crate::cli::PerfArgs;
-use crate::hid::IDs;
+use crate::firmware;
 use crate::types::Debounce;
 use crate::types::EditStages;
 use crate::types::Effect;
@@ -16,8 +16,8 @@ use crate::types::PollingRate;
 use crate::types::ProfileSlot;
 use crate::types::SleepTimer;
 
-// one profile's settings as the commands see them. each mouse points these at wherever it keeps them: a setting can
-// live in the profile or once for the whole mouse, and None means the mouse has no such setting
+// points at wherever the mouse keeps each setting
+// None means it doesn't have it
 pub struct ProfileMut<'a> {
     pub dpi: &'a mut dyn EditStages,
     pub polling_rate: &'a mut PollingRate,
@@ -32,10 +32,9 @@ pub struct ProfileMut<'a> {
     pub wireless_brightness: &'a mut Option<Percent>,
 }
 
-// what a command changed, so the mouse can send it; a mouse may cover several parts with one packet
+// what a command changed
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Part {
-    // dpi stages and the sensor settings
     Performance,
     Lighting,
     Brightness,
@@ -45,22 +44,16 @@ impl Part {
     pub const ALL: [Self; 3] = [Self::Performance, Self::Lighting, Self::Brightness];
 }
 
-// a supported mouse: its saved settings, and how they reach it
-pub trait Mouse: Default {
-    const NAME: &'static str;
-    const IDS: IDs;
-
+// what each protocol has to provide
+pub trait Mouse {
     fn active_profile(&self) -> ProfileSlot;
     fn set_active_profile(&mut self, slot: ProfileSlot);
     fn profile_mut(&mut self, slot: ProfileSlot) -> ProfileMut<'_>;
 
-    // sends the saved settings behind these parts of one profile
     fn send(&self, out: &Out, slot: ProfileSlot, parts: &[Part]) -> Result<()>;
-
-    // makes a profile the active one
     fn switch(&self, out: &Out, slot: ProfileSlot) -> Result<()>;
 
-    // sends every part of these profiles, then switches back to the active one
+    // ends on the active profile
     fn apply(&self, out: &Out, slots: &[ProfileSlot]) -> Result<()> {
         for &slot in slots {
             self.send(out, slot, &Part::ALL)?;
@@ -69,22 +62,13 @@ pub trait Mouse: Default {
         self.switch(out, self.active_profile())
     }
 
-    // asks the mouse for its battery level and the like
-    fn status(&self, _out: &Out) -> Result<()> {
-        Err(unsupported::<Self>("status query"))
-    }
-
-    // prints what the mouse sends on its own
-    fn watch(&self, _out: &Out, _seconds: Option<u64>) -> Result<()> {
-        Err(unsupported::<Self>("messages of its own to watch"))
-    }
+    // of the mouse over usb, of the dongle otherwise
+    fn firmware(&self, out: &Out) -> Result<Option<String>>;
+    fn status(&self, out: &Out) -> Result<()>;
+    fn watch(&self, out: &Out, seconds: Option<u64>) -> Result<()>;
 }
 
-pub fn unsupported<M: Mouse>(what: &str) -> anyhow::Error {
-    anyhow::anyhow!("the {} has no {what}", M::NAME)
-}
-
-// every command, the same for every mouse: edit the saved settings, then send what changed
+// edit the saved settings, then send what changed
 pub fn run<M: Mouse>(mouse: &mut M, cmd: &MouseCommand, out: &Out, profile: Option<ProfileSlot>) -> Result<()> {
     let slot = profile.unwrap_or_else(|| mouse.active_profile());
 
@@ -103,13 +87,14 @@ pub fn run<M: Mouse>(mouse: &mut M, cmd: &MouseCommand, out: &Out, profile: Opti
             mouse.send(out, slot, &[Part::Performance])
         }
         MouseCommand::Perf(args) => {
-            edit_perf::<M>(&mut mouse.profile_mut(slot), args)?;
+            edit_perf(&mut mouse.profile_mut(slot), args, out)?;
             mouse.send(out, slot, &[Part::Performance])
         }
         MouseCommand::LED(args) => {
             let parts = edit_led(&mut mouse.profile_mut(slot), args)?;
             mouse.send(out, slot, parts)
         }
+        MouseCommand::Firmware => firmware::check(out, mouse.firmware(out)?.as_deref()),
         MouseCommand::Status => mouse.status(out),
         MouseCommand::Watch { seconds } => mouse.watch(out, *seconds),
     }
@@ -122,21 +107,23 @@ fn edit_dpi(profile: &mut ProfileMut<'_>, args: &DPIArgs) -> Result<()> {
         .map_err(anyhow::Error::msg)
 }
 
-// nothing is sent or saved after an error, so an edit that fails halfway leaves no trace
-fn edit_perf<M: Mouse>(profile: &mut ProfileMut<'_>, args: &PerfArgs) -> Result<()> {
+// nothing is sent or saved after an error
+fn edit_perf(profile: &mut ProfileMut<'_>, args: &PerfArgs, out: &Out) -> Result<()> {
     set(profile.polling_rate, args.polling);
     set(profile.debounce, args.debounce);
-    set_optional::<M, _>(profile.lift_off.as_deref_mut(), args.lod, "lift-off setting")?;
-    set_optional::<M, _>(
-        profile.motion_sync.as_deref_mut(),
-        args.motion_sync.map(bool::from),
-        "motion sync",
-    )?;
-    set_optional::<M, _>(profile.sleep_timer.as_deref_mut(), args.sleep, "sleep timer setting")?;
-    Ok(())
+
+    let motion_sync = args.motion_sync.map(bool::from);
+    set_optional(profile.lift_off.as_deref_mut(), args.lod, "lift-off setting", out)?;
+    set_optional(profile.motion_sync.as_deref_mut(), motion_sync, "motion sync", out)?;
+    set_optional(
+        profile.sleep_timer.as_deref_mut(),
+        args.sleep,
+        "sleep timer setting",
+        out,
+    )
 }
 
-// the lighting is always sent, the brightness only when asked for
+// brightness is only sent when asked for
 fn edit_led(profile: &mut ProfileMut<'_>, args: &LEDArgs) -> Result<&'static [Part]> {
     if let Some(colors) = &args.colors {
         *profile.colors = LEDColors::try_from(colors.clone()).map_err(anyhow::Error::msg)?;
@@ -161,14 +148,14 @@ fn set<T>(field: &mut T, value: Option<T>) {
     }
 }
 
-fn set_optional<M: Mouse, T>(field: Option<&mut T>, value: Option<T>, what: &str) -> Result<()> {
+fn set_optional<T>(field: Option<&mut T>, value: Option<T>, what: &str, out: &Out) -> Result<()> {
     match (field, value) {
         (_, None) => Ok(()),
         (Some(field), Some(value)) => {
             *field = value;
             Ok(())
         }
-        (None, Some(_)) => Err(unsupported::<M>(what)),
+        (None, Some(_)) => Err(out.unsupported(what)),
     }
 }
 

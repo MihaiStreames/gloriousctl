@@ -3,7 +3,7 @@ use serde::Serialize;
 
 use super::RGB;
 
-// MAX is the sensor's limit, so each mouse gets its own dpi type
+// MAX is the sensor's limit
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u32", into = "u32")]
 pub struct DPI<const MAX: u32>(u16);
@@ -83,7 +83,6 @@ impl<const MAX: u32> DPIStages<MAX> {
         self.active as u8 + 1
     }
 
-    // plain numbers from the command line become this mouse's dpi type here
     pub fn edited(&self, values: Option<&[u32]>, colors: Option<&[RGB]>, active: Option<u8>) -> Result<Self, String> {
         let mut stages: Vec<DPIStage<MAX>> = match values {
             Some(values) => values
@@ -123,7 +122,7 @@ impl<const MAX: u32> TryFrom<RawDPIStages<MAX>> for DPIStages<MAX> {
     }
 }
 
-// lets the commands edit a mouse's stages without knowing its dpi limit
+// so the commands don't need to know MAX
 pub trait EditStages {
     fn edit(&mut self, values: Option<&[u32]>, colors: Option<&[RGB]>, active: Option<u8>) -> Result<(), String>;
 }

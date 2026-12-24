@@ -15,6 +15,16 @@ pub enum Transport {
     Dongle,
 }
 
+impl Transport {
+    // the dongle has its own firmware
+    pub const fn endpoint(self) -> &'static str {
+        match self {
+            Self::USB => "mouse",
+            Self::Dongle => "dongle",
+        }
+    }
+}
+
 impl fmt::Display for Transport {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.pad(match self {
@@ -24,21 +34,21 @@ impl fmt::Display for Transport {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Usage {
     pub page: u16,
     pub id: u16,
 }
 
-// where a model lives on usb: one product id per transport, and the collections to talk to
-#[derive(Debug, Clone, Copy)]
+// one product id per transport and the collections to talk to
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct IDs {
     pub vid: u16,
     pub usb: u16,
     pub dongle: u16,
     pub write: Usage,
     pub read: Usage,
-    // used when the hidapi backend cannot report usages
+    // for hidapi backends that don't report usages
     pub vendor_interface: i32,
 }
 
@@ -81,13 +91,24 @@ impl IDs {
     }
 }
 
-pub struct Link {
-    pub transport: Transport,
+// a trait so the tests can use a fake mouse
+pub trait Link {
+    // the usb descriptor's bcdDevice
+    fn revision(&self) -> u16;
+    fn send(&self, packet: &[u8], delay_ms: u64) -> Result<()>;
+
+    // the status or answer a command leaves behind
+    fn read_reply(&self, report_id: u8) -> Result<[u8; 65]>;
+    fn reader(&self) -> Result<&HidDevice>;
+}
+
+pub struct HIDLink {
+    revision: u16,
     write: HidDevice,
     reader: Option<HidDevice>,
 }
 
-impl Link {
+impl HIDLink {
     pub fn open(api: &HidApi, ids: &IDs, transport: Transport) -> Result<Self> {
         let info = ids
             .collection(api, transport, ids.write)
@@ -107,13 +128,19 @@ impl Link {
             .and_then(|device| device.open_device(api).ok());
 
         Ok(Self {
-            transport,
+            revision: info.release_number(),
             write,
             reader,
         })
     }
+}
 
-    pub fn send(&self, packet: &[u8], delay_ms: u64) -> Result<()> {
+impl Link for HIDLink {
+    fn revision(&self) -> u16 {
+        self.revision
+    }
+
+    fn send(&self, packet: &[u8], delay_ms: u64) -> Result<()> {
         self.write
             .send_feature_report(packet)
             .map_err(|e| anyhow!("sending {}: {e}", hex(packet)))?;
@@ -122,8 +149,7 @@ impl Link {
         Ok(())
     }
 
-    // reads back the feature report a command leaves behind (its status, or the answer to a query)
-    pub fn read_reply(&self, report_id: u8) -> Result<[u8; 65]> {
+    fn read_reply(&self, report_id: u8) -> Result<[u8; 65]> {
         let mut buf = [0u8; 65];
         buf[0] = report_id;
 
@@ -134,7 +160,7 @@ impl Link {
         Ok(buf)
     }
 
-    pub fn reader(&self) -> Result<&HidDevice> {
+    fn reader(&self) -> Result<&HidDevice> {
         self.reader
             .as_ref()
             .context("could not open the collection the mouse reports on")
@@ -142,7 +168,6 @@ impl Link {
 }
 
 pub fn hex(bytes: &[u8]) -> String {
-    // trim the zero padding so output stays readable
     let end = bytes.iter().rposition(|byte| *byte != 0).map_or(1, |i| i + 1);
     let mut parts: Vec<String> = bytes[..end].iter().map(|byte| format!("{byte:02x}")).collect();
 
@@ -152,3 +177,7 @@ pub fn hex(bytes: &[u8]) -> String {
 
     parts.join(" ")
 }
+
+#[cfg(test)]
+#[path = "../tests/hid.rs"]
+mod tests;

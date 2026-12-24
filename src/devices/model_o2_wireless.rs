@@ -10,7 +10,6 @@ use super::Out;
 use super::mouse::Mouse;
 use super::mouse::Part;
 use super::mouse::ProfileMut;
-use super::mouse::unsupported;
 use crate::hid;
 use crate::hid::IDs;
 use crate::hid::Transport;
@@ -26,21 +25,6 @@ use crate::types::PollingRate;
 use crate::types::ProfileSlot;
 use crate::types::SleepTimer;
 
-pub const IDS: IDs = IDs {
-    vid: 0x093A,
-    usb: 0x822A,
-    dongle: 0x822D,
-    write: Usage {
-        page: 0xFF00,
-        id: 0x0001,
-    },
-    read: Usage {
-        page: 0xFF00,
-        id: 0xFF00,
-    },
-    vendor_interface: 1,
-};
-
 const REPORT_ID: u8 = 0x03;
 const INPUT_REPORT_ID: u8 = 0x06;
 const PACKET_LEN: usize = 64;
@@ -52,6 +36,23 @@ const CMD_SLEEP: u8 = 0x06;
 
 pub type Packet = [u8; PACKET_LEN];
 pub type Stages = DPIStages<26_000>;
+
+pub const fn ids(usb: u16, dongle: u16) -> IDs {
+    IDs {
+        vid: 0x093A,
+        usb,
+        dongle,
+        write: Usage {
+            page: 0xFF00,
+            id: 0x0001,
+        },
+        read: Usage {
+            page: 0xFF00,
+            id: 0xFF00,
+        },
+        vendor_interface: 1,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -73,9 +74,6 @@ impl Default for Settings {
 }
 
 impl Mouse for Settings {
-    const NAME: &'static str = "Model O 2 Wireless";
-    const IDS: IDs = IDS;
-
     fn active_profile(&self) -> ProfileSlot {
         self.active_profile
     }
@@ -84,7 +82,6 @@ impl Mouse for Settings {
         self.active_profile = slot;
     }
 
-    // everything is kept per profile
     fn profile_mut(&mut self, slot: ProfileSlot) -> ProfileMut<'_> {
         let Profile { performance, lighting } = &mut self.profiles[slot.index()];
 
@@ -119,13 +116,16 @@ impl Mouse for Settings {
     }
 
     fn switch(&self, out: &Out, slot: ProfileSlot) -> Result<()> {
-        out.send("profile", &[profile_packet(out.transport(), slot)], 550)
+        out.send("profile", &[profile_packet(out.transport, slot)], 550)
     }
 
-    fn status(&self, _out: &Out) -> Result<()> {
-        Err(unsupported::<Self>(
-            "battery query: it reports its battery on its own, see `gloriousctl watch`",
-        ))
+    // 0x0265 is version 265
+    fn firmware(&self, out: &Out) -> Result<Option<String>> {
+        Ok(out.link().map(|link| format!("{:x}", link.revision())))
+    }
+
+    fn status(&self, out: &Out) -> Result<()> {
+        Err(out.unsupported("battery query: it reports its battery on its own, see `gloriousctl watch`"))
     }
 
     fn watch(&self, out: &Out, seconds: Option<u64>) -> Result<()> {
@@ -150,7 +150,6 @@ pub struct Performance {
     pub sleep_minutes: SleepTimer,
 }
 
-// the brightness is kept per profile and sent with the rest of the lighting
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lighting {
     pub effect: Effect,
@@ -267,7 +266,6 @@ pub fn performance_packets(transport: Transport, slot: ProfileSlot, performance:
 
             vec![packet]
         }
-        // the first chunk carries 11 bytes, the rest 10
         Transport::Dongle => [0..11, 11..21, 21..31, 31..41]
             .into_iter()
             .enumerate()
@@ -327,7 +325,7 @@ const fn polling_code(rate: PollingRate) -> u8 {
     }
 }
 
-// glorious core's 0-100 sliders become the mouse's 1-20 scale
+// core's 0-100 sliders to the mouse's 1-20
 const fn scale_speed(speed: Percent) -> u8 {
     match speed.get() {
         0..=4 => 1,
@@ -344,15 +342,15 @@ const fn scale_brightness(brightness: Percent) -> u8 {
 }
 
 fn send_lighting(out: &Out, slot: ProfileSlot, lighting: &Lighting) -> Result<()> {
-    let delay = match out.transport() {
+    let delay = match out.transport {
         Transport::USB => 100,
         Transport::Dongle => 50,
     };
-    out.send("lighting", &lighting_packets(out.transport(), slot, lighting), delay)
+    out.send("lighting", &lighting_packets(out.transport, slot, lighting), delay)
 }
 
 fn send_performance(out: &Out, slot: ProfileSlot, performance: &Performance) -> Result<()> {
-    let transport = out.transport();
+    let transport = out.transport;
     out.send("performance", &performance_packets(transport, slot, performance), 150)?;
     out.send("sleep", &[sleep_packet(transport, performance.sleep_minutes)], 150)
 }
@@ -360,7 +358,7 @@ fn send_performance(out: &Out, slot: ProfileSlot, performance: &Performance) -> 
 fn watch(out: &Out, seconds: Option<u64>) -> Result<()> {
     let link = out.link().context("watch needs the mouse, not --dry-run")?;
     let reader = link.reader()?;
-    println!("Listening on {} (Ctrl+C to stop)...", link.transport);
+    println!("Listening on {} (Ctrl+C to stop)...", out.transport);
 
     let deadline = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds));
     let mut buf = [0u8; 65];

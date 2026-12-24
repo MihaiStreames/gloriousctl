@@ -1,17 +1,13 @@
 use super::*;
 use crate::cli::OnOff;
+use crate::devices::Model;
 use crate::devices::model_o_wireless;
 use crate::devices::model_o2_wireless;
 use crate::hid::Transport;
-use crate::types::Percent;
-
-fn slot(number: u8) -> ProfileSlot {
-    ProfileSlot::try_from(number).unwrap()
-}
-
-fn percent(number: u8) -> Percent {
-    Percent::try_from(number).unwrap()
-}
+use crate::support::command;
+use crate::support::percent;
+use crate::support::slot;
+use crate::support::stages;
 
 fn perf_args() -> PerfArgs {
     PerfArgs {
@@ -40,9 +36,10 @@ fn led_args() -> LEDArgs {
     }
 }
 
-// a dry run only prints, so the commands can run here without a mouse
+// a dry run only prints so the commands can run here without a mouse
 fn run_on<M: Mouse>(mouse: &mut M, cmd: &MouseCommand, profile: u8) -> Result<()> {
-    run(mouse, cmd, &Out::DryRun(Transport::USB), Some(slot(profile)))
+    let out = Out::dry_run(Model::ModelOWireless, Transport::USB);
+    run(mouse, cmd, &out, Some(slot(profile)))
 }
 
 #[test]
@@ -143,4 +140,26 @@ fn switching_profiles_remembers_the_new_one() {
     let mut o1 = model_o_wireless::Settings::default();
     run_on(&mut o1, &MouseCommand::Switch { slot: slot(3) }, 1).unwrap();
     assert_eq!(o1.active_profile(), slot(3));
+}
+
+#[test]
+fn dpi_edits_reach_the_chosen_profile_or_change_nothing() {
+    let mut o1 = model_o_wireless::Settings::default();
+    let before = o1.clone();
+
+    for bad in [
+        "dpi --stages 26000",
+        "dpi --active 2",
+        "dpi --stages 400,800 --colors ff0000",
+    ] {
+        assert!(run_on(&mut o1, &command(bad), 2).is_err(), "{bad}");
+        assert_eq!(o1, before, "{bad}");
+    }
+
+    let edit = command("dpi --stages 400,800 --colors ff0000,00ff00 --active 2");
+    run_on(&mut o1, &edit, 2).unwrap();
+
+    let dpi = &o1.profiles[1].performance.dpi;
+    assert_eq!(*dpi, stages(&[(400, "ff0000"), (800, "00ff00")], 2));
+    assert_eq!(o1.profiles[0], before.profiles[0]);
 }

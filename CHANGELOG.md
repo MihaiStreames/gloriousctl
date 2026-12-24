@@ -2,6 +2,23 @@
 
 All notable changes to gloriousctl.
 
+## [Unreleased]
+
+### Added
+
+- Untested support for eight more mice that speak the same protocols: Model O 2 Mini, D 2, O Minus, O Pro, D, D Minus, D Pro and Series One Pro, all Wireless. gloriousctl warns when it talks to one
+- `gloriousctl firmware` checks whether Glorious has newer firmware, without installing it
+
+### Changed
+
+- `gloriousctl list` works even when the settings file is broken
+
+### Fixed
+
+- Model O: a command that the dongle dropped is sent again. Before, the reply to the previous command was taken for its own
+- With several mice connected, the error names each one once
+- A save that fails halfway no longer damages the settings file
+
 ## [0.1.0] - 2026-12-08
 
 ### Added

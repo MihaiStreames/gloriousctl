@@ -3,7 +3,7 @@ use std::str::FromStr;
 use serde::Deserialize;
 use serde::Serialize;
 
-// an enum that is written as a plain number in the config and on the command line
+// an enum stored and typed as a plain number
 macro_rules! numeric_enum {
     ($name:ident: $repr:ty, $what:literal, { $($variant:ident = $value:literal),+ $(,)? }) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
