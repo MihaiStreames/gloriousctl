@@ -1,6 +1,7 @@
 mod cli;
 mod config;
 mod devices;
+mod firmware;
 mod hid;
 mod types;
 
@@ -8,7 +9,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use clap::Parser;
-use cli::Cli;
+use cli::CLI;
 use cli::Command;
 use config::Config;
 use devices::Model;
@@ -17,36 +18,47 @@ use hid::Transport;
 use hidapi::HidApi;
 
 fn main() -> Result<()> {
-    let cli = Cli::parse();
+    let cli = CLI::parse();
     let path = match &cli.config {
-        Some(p) => p.clone(),
+        Some(path) => path.clone(),
         None => config::default_path()?,
     };
-    let mut cfg = Config::load(&path)?;
 
-    let (model, out) = match cli.command {
-        Command::List => return list(),
-        Command::Show => return show(&path, &cfg),
-        // a dry run needs no mouse, so it needs to be told which one
-        _ if cli.dry_run => {
-            let model = cli.model.unwrap_or(Model::ModelO2Wireless);
-            (model, Out::DryRun(cli.via.unwrap_or(Transport::Usb)))
+    match &cli.command {
+        Command::List => list(),
+        Command::Show => show(&path, &Config::load(&path)?),
+        Command::Mouse(cmd) => {
+            let mut cfg = Config::load(&path)?;
+            let out = open(&cli)?;
+            devices::run(cmd, &mut cfg, &out, cli.profile)?;
+
+            if cmd.changes_settings() && !cli.dry_run {
+                cfg.save(&path)?;
+            }
+
+            Ok(())
         }
-        _ => {
-            let api = HidApi::new()?;
-            let (model, transport) = devices::choose(&api, cli.model, cli.via)?;
-            (model, Out::open(&api, model, transport)?)
-        }
-    };
+    }
+}
 
-    devices::run(model, &cli.command, &mut cfg, &out, cli.profile)?;
-
-    let changes_settings = !matches!(cli.command, Command::Status | Command::Watch { .. });
-    if changes_settings && !cli.dry_run {
-        cfg.save(&path)?;
+fn open(cli: &CLI) -> Result<Out> {
+    // a dry run can't look for a mouse
+    if cli.dry_run {
+        let model = cli.model.unwrap_or(Model::ModelO2Wireless);
+        return Ok(Out::dry_run(model, cli.via.unwrap_or(Transport::USB)));
     }
 
-    Ok(())
+    let api = HidApi::new()?;
+    let (model, transport) = devices::choose(devices::connected(&api), cli.model, cli.via)?;
+
+    if !model.tested() {
+        eprintln!(
+            "warning: the {} is untested: its packets match Glorious CORE's, but nobody has tried them on a real one",
+            model.name()
+        );
+    }
+
+    Out::open(&api, model, transport)
 }
 
 fn show(path: &Path, cfg: &Config) -> Result<()> {
@@ -60,22 +72,23 @@ fn list() -> Result<()> {
     let api = HidApi::new()?;
     let mut any = false;
 
-    for model in Model::ALL {
-        let ids = model.ids();
-
-        for d in api.device_list() {
-            let Some(t) = ids.transport_of(d) else { continue };
+    for model in Model::all() {
+        for info in api.device_list() {
+            let Some(transport) = model.ids().transport_of(info) else {
+                continue;
+            };
             any = true;
 
+            let tag = if model.tested() { "" } else { "  (untested)" };
             println!(
-                "{:<18} {t:<6} {:04x}:{:04x} interface {} usage {:04x}:{:04x}  {}",
+                "{:<23} {transport:<6} {:04x}:{:04x} interface {} usage {:04x}:{:04x}  {}{tag}",
                 model.name(),
-                d.vendor_id(),
-                d.product_id(),
-                d.interface_number(),
-                d.usage_page(),
-                d.usage(),
-                d.path().to_string_lossy()
+                info.vendor_id(),
+                info.product_id(),
+                info.interface_number(),
+                info.usage_page(),
+                info.usage(),
+                info.path().to_string_lossy()
             );
         }
     }

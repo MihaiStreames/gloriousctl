@@ -21,26 +21,31 @@ macro_rules! bounded_u8 {
         impl TryFrom<u8> for $name {
             type Error = String;
 
-            fn try_from(v: u8) -> Result<Self, String> {
-                if (Self::MIN..=Self::MAX).contains(&v) {
-                    Ok(Self(v))
+            fn try_from(value: u8) -> Result<Self, String> {
+                if (Self::MIN..=Self::MAX).contains(&value) {
+                    Ok(Self(value))
                 } else {
-                    Err(format!("{} must be {}-{}, got {v}", $what, Self::MIN, Self::MAX))
+                    Err(format!(
+                        "{} must be {}-{}, got {value}",
+                        $what,
+                        Self::MIN,
+                        Self::MAX
+                    ))
                 }
             }
         }
 
         impl From<$name> for u8 {
-            fn from(v: $name) -> Self {
-                v.0
+            fn from(value: $name) -> Self {
+                value.0
             }
         }
 
         impl FromStr for $name {
             type Err = String;
 
-            fn from_str(s: &str) -> Result<Self, String> {
-                super::parse_number::<u8, _>(s, $what)
+            fn from_str(text: &str) -> Result<Self, String> {
+                super::parse_number::<u8, _>(text, $what)
             }
         }
     };

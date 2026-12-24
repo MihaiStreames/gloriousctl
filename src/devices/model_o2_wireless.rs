@@ -6,51 +6,53 @@ use anyhow::Result;
 use serde::Deserialize;
 use serde::Serialize;
 
-use super::Model;
 use super::Out;
-use super::unsupported;
-use crate::cli::Command;
+use super::mouse::Mouse;
+use super::mouse::Part;
+use super::mouse::ProfileMut;
 use crate::hid;
-use crate::hid::Ids;
+use crate::hid::IDs;
 use crate::hid::Transport;
 use crate::hid::Usage;
+use crate::types::Battery;
+use crate::types::DPIStages;
 use crate::types::Debounce;
-use crate::types::DpiStages;
 use crate::types::Effect;
-use crate::types::LedColors;
+use crate::types::LEDColors;
 use crate::types::LiftOff;
 use crate::types::Percent;
 use crate::types::PollingRate;
 use crate::types::ProfileSlot;
 use crate::types::SleepTimer;
 
-pub const IDS: Ids = Ids {
-    vid: 0x093A,
-    usb: 0x822A,
-    dongle: 0x822D,
-    write: Usage {
-        page: 0xFF00,
-        id: 0x0001,
-    },
-    read: Usage {
-        page: 0xFF00,
-        id: 0xFF00,
-    },
-    vendor_interface: 1,
-};
-
-const MODEL: Model = Model::ModelO2Wireless;
 const REPORT_ID: u8 = 0x03;
 const INPUT_REPORT_ID: u8 = 0x06;
 const PACKET_LEN: usize = 64;
-
-pub type Packet = [u8; PACKET_LEN];
-pub type Stages = DpiStages<26_000>;
 
 const CMD_PROFILE: u8 = 0x01;
 const CMD_LIGHTING: u8 = 0x02;
 const CMD_PERFORMANCE: u8 = 0x04;
 const CMD_SLEEP: u8 = 0x06;
+
+pub type Packet = [u8; PACKET_LEN];
+pub type Stages = DPIStages<26_000>;
+
+pub const fn ids(usb: u16, dongle: u16) -> IDs {
+    IDs {
+        vid: 0x093A,
+        usb,
+        dongle,
+        write: Usage {
+            page: 0xFF00,
+            id: 0x0001,
+        },
+        read: Usage {
+            page: 0xFF00,
+            id: 0xFF00,
+        },
+        vendor_interface: 1,
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Settings {
@@ -58,28 +60,83 @@ pub struct Settings {
     pub profiles: [Profile; 3],
 }
 
+impl Default for Settings {
+    fn default() -> Self {
+        let text = include_str!("../../defaults/model_o2_wireless.toml");
+        let defaults: Defaults =
+            toml::from_str(text).expect("defaults/model_o2_wireless.toml is checked by cargo test");
+
+        Self {
+            active_profile: ProfileSlot::default(),
+            profiles: std::array::from_fn(|_| defaults.profile.clone()),
+        }
+    }
+}
+
+impl Mouse for Settings {
+    fn active_profile(&self) -> ProfileSlot {
+        self.active_profile
+    }
+
+    fn set_active_profile(&mut self, slot: ProfileSlot) {
+        self.active_profile = slot;
+    }
+
+    fn profile_mut(&mut self, slot: ProfileSlot) -> ProfileMut<'_> {
+        let Profile { performance, lighting } = &mut self.profiles[slot.index()];
+
+        ProfileMut {
+            dpi: &mut performance.dpi,
+            polling_rate: &mut performance.polling_rate,
+            debounce: &mut performance.debounce_ms,
+            lift_off: Some(&mut performance.lift_off_mm),
+            motion_sync: Some(&mut performance.motion_sync),
+            sleep_timer: Some(&mut performance.sleep_minutes),
+            effect: &mut lighting.effect,
+            colors: &mut lighting.colors,
+            speed: &mut lighting.speed,
+            brightness: &mut lighting.brightness,
+            wireless_brightness: &mut lighting.wireless_brightness,
+        }
+    }
+
+    fn send(&self, out: &Out, slot: ProfileSlot, parts: &[Part]) -> Result<()> {
+        let profile = &self.profiles[slot.index()];
+
+        if parts.contains(&Part::Performance) {
+            send_performance(out, slot, &profile.performance)?;
+        }
+
+        // one lighting packet carries both
+        if parts.contains(&Part::Lighting) || parts.contains(&Part::Brightness) {
+            send_lighting(out, slot, &profile.lighting)?;
+        }
+
+        Ok(())
+    }
+
+    fn switch(&self, out: &Out, slot: ProfileSlot) -> Result<()> {
+        out.send("profile", &[profile_packet(out.transport, slot)], 550)
+    }
+
+    // 0x0265 is version 265
+    fn firmware(&self, out: &Out) -> Result<Option<String>> {
+        Ok(out.link().map(|link| format!("{:x}", link.revision())))
+    }
+
+    fn status(&self, out: &Out) -> Result<()> {
+        Err(out.unsupported("battery query: it reports its battery on its own, see `gloriousctl watch`"))
+    }
+
+    fn watch(&self, out: &Out, seconds: Option<u64>) -> Result<()> {
+        watch(out, seconds)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Profile {
     pub performance: Performance,
     pub lighting: Lighting,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Defaults {
-    profile: Profile,
-}
-
-impl Default for Settings {
-    fn default() -> Self {
-        let text = include_str!("../../defaults/model_o2_wireless.toml");
-        let d: Defaults = toml::from_str(text).expect("defaults/model_o2_wireless.toml is checked by cargo test");
-
-        Self {
-            active_profile: ProfileSlot::default(),
-            profiles: std::array::from_fn(|_| d.profile.clone()),
-        }
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -96,16 +153,165 @@ pub struct Performance {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Lighting {
     pub effect: Effect,
-    pub colors: LedColors,
+    pub colors: LEDColors,
     pub speed: Percent,
     pub brightness: Percent,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wireless_brightness: Option<Percent>,
 }
 
-const fn target(t: Transport) -> u8 {
-    match t {
-        Transport::Usb => 0xFA,
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    ProfileChanged(u8),
+    Battery(Battery),
+    ShortcutButton(u8),
+    Unknown(Vec<u8>),
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Defaults {
+    profile: Profile,
+}
+
+pub fn profile_packet(transport: Transport, slot: ProfileSlot) -> Packet {
+    let mut packet = [0u8; PACKET_LEN];
+    packet[..4].copy_from_slice(&[REPORT_ID, CMD_PROFILE, target(transport), slot.get()]);
+    packet
+}
+
+pub fn lighting_packets(transport: Transport, slot: ProfileSlot, lighting: &Lighting) -> Vec<Packet> {
+    let colors = lighting.colors.as_slice();
+    let rate = scale_speed(lighting.speed);
+    let wired = scale_brightness(lighting.brightness);
+
+    let mut data = [0u8; 32];
+
+    data[0] = rate;
+    data[1] = wired;
+    data[2] = colors.len() as u8;
+    data[3] = rate;
+    data[4] = lighting.wireless_brightness.map_or(wired, scale_brightness);
+
+    let color_offset = match transport {
+        Transport::USB => 11,
+        Transport::Dongle => 5,
+    };
+
+    for (i, color) in colors.iter().enumerate() {
+        data[color_offset + i * 3..][..3].copy_from_slice(&color.bytes());
+    }
+
+    let header = [REPORT_ID, CMD_LIGHTING, target(transport)];
+    let (profile, effect) = (slot.get(), lighting.effect.code());
+
+    match transport {
+        Transport::USB => {
+            let mut packet = [0u8; PACKET_LEN];
+
+            packet[..3].copy_from_slice(&header);
+            packet[3..5].copy_from_slice(&[profile, effect]);
+            packet[5..34].copy_from_slice(&data[..29]);
+
+            vec![packet]
+        }
+        Transport::Dongle => [0..8, 8..17, 17..26]
+            .into_iter()
+            .enumerate()
+            .map(|(chunk, range)| {
+                let mut packet = [0u8; PACKET_LEN];
+
+                packet[..3].copy_from_slice(&header);
+                packet[3..6].copy_from_slice(&[chunk as u8, profile, effect]);
+                packet[6..6 + range.len()].copy_from_slice(&data[range]);
+
+                packet
+            })
+            .collect(),
+    }
+}
+
+pub fn performance_packets(transport: Transport, slot: ProfileSlot, performance: &Performance) -> Vec<Packet> {
+    let stages = performance.dpi.stages();
+
+    let mut data = [0u8; 64];
+
+    data[0] = performance.dpi.active_index() as u8;
+    data[1] = stages.len() as u8;
+    data[2] = u8::from(performance.lift_off_mm);
+    data[3] = performance.debounce_ms.get();
+    data[4] = polling_code(performance.polling_rate);
+    data[5] = u8::from(performance.motion_sync);
+
+    let (start, stride) = match transport {
+        Transport::USB => (12, 8),
+        Transport::Dongle => (6, 5),
+    };
+
+    for (i, stage) in stages.iter().enumerate() {
+        let at = start + stride * i;
+        data[at..at + 2].copy_from_slice(&(stage.dpi.value() / 50).to_le_bytes());
+        data[at + 2..at + 5].copy_from_slice(&stage.color.bytes());
+    }
+
+    let header = [REPORT_ID, CMD_PERFORMANCE, target(transport)];
+
+    match transport {
+        Transport::USB => {
+            let mut packet = [0u8; PACKET_LEN];
+
+            packet[..3].copy_from_slice(&header);
+            packet[3] = slot.get();
+            packet[4..64].copy_from_slice(&data[..60]);
+
+            vec![packet]
+        }
+        Transport::Dongle => [0..11, 11..21, 21..31, 31..41]
+            .into_iter()
+            .enumerate()
+            .map(|(chunk, range)| {
+                let mut packet = [0u8; PACKET_LEN];
+                packet[..3].copy_from_slice(&header);
+                packet[3..5].copy_from_slice(&[chunk as u8, slot.get()]);
+                packet[5..5 + range.len()].copy_from_slice(&data[range]);
+                packet
+            })
+            .collect(),
+    }
+}
+
+pub fn sleep_packet(transport: Transport, sleep: SleepTimer) -> Packet {
+    let minutes = match sleep.get() {
+        0 => 0xFF,
+        minutes => minutes,
+    };
+
+    let mut packet = [0u8; PACKET_LEN];
+    packet[..4].copy_from_slice(&[REPORT_ID, CMD_SLEEP, target(transport), minutes]);
+    packet
+}
+
+pub fn parse_event(report: &[u8]) -> Option<Event> {
+    let [INPUT_REPORT_ID, kind, first, rest @ ..] = report else {
+        return None;
+    };
+
+    let second = rest.first().copied().unwrap_or(0);
+
+    Some(match (*kind, *first) {
+        (0xF6, slot) => Event::ProfileChanged(slot),
+        (0xFB, percent @ 0..=100) => Event::Battery(Battery {
+            percent,
+            charging: second != 0,
+        }),
+        (0xF9, 0x80..) => Event::ShortcutButton(second),
+        _ => Event::Unknown(report.to_vec()),
+    })
+}
+
+const fn target(transport: Transport) -> u8 {
+    match transport {
+        Transport::USB => 0xFA,
         Transport::Dongle => 0xFB,
     }
 }
@@ -119,272 +325,56 @@ const fn polling_code(rate: PollingRate) -> u8 {
     }
 }
 
-// glorious core's 0-100 sliders become the mouse's 1-20 scale
-const fn scale_speed(v: Percent) -> u8 {
-    match v.get() {
+// core's 0-100 sliders to the mouse's 1-20
+const fn scale_speed(speed: Percent) -> u8 {
+    match speed.get() {
         0..=4 => 1,
-        v => v / 5,
+        percent => percent / 5,
     }
 }
 
-const fn scale_brightness(v: Percent) -> u8 {
-    match v.get() {
+const fn scale_brightness(brightness: Percent) -> u8 {
+    match brightness.get() {
         0 => 0,
         1..=4 => 1,
-        v => v / 5,
+        percent => percent / 5,
     }
 }
 
-pub fn profile_packet(t: Transport, slot: ProfileSlot) -> Packet {
-    let mut p = [0u8; PACKET_LEN];
-    p[..4].copy_from_slice(&[REPORT_ID, CMD_PROFILE, target(t), slot.get()]);
-    p
-}
-
-pub fn lighting_packets(t: Transport, slot: ProfileSlot, l: &Lighting) -> Vec<Packet> {
-    let colors = l.colors.as_slice();
-    let rate = scale_speed(l.speed);
-    let wired = scale_brightness(l.brightness);
-
-    let mut data = [0u8; 32];
-
-    data[0] = rate;
-    data[1] = wired;
-    data[2] = colors.len() as u8;
-    data[3] = rate;
-    data[4] = l.wireless_brightness.map_or(wired, scale_brightness);
-
-    let color_offset = match t {
-        Transport::Usb => 11,
-        Transport::Dongle => 5,
-    };
-
-    for (i, c) in colors.iter().enumerate() {
-        data[color_offset + i * 3..][..3].copy_from_slice(&c.bytes());
-    }
-
-    let header = [REPORT_ID, CMD_LIGHTING, target(t)];
-    let (profile, effect) = (slot.get(), l.effect.code());
-
-    match t {
-        Transport::Usb => {
-            let mut p = [0u8; PACKET_LEN];
-
-            p[..3].copy_from_slice(&header);
-            p[3..5].copy_from_slice(&[profile, effect]);
-            p[5..34].copy_from_slice(&data[..29]);
-
-            vec![p]
-        }
-        Transport::Dongle => [0..8, 8..17, 17..26]
-            .into_iter()
-            .enumerate()
-            .map(|(chunk, range)| {
-                let mut p = [0u8; PACKET_LEN];
-
-                p[..3].copy_from_slice(&header);
-                p[3..6].copy_from_slice(&[chunk as u8, profile, effect]);
-                p[6..6 + range.len()].copy_from_slice(&data[range]);
-
-                p
-            })
-            .collect(),
-    }
-}
-
-pub fn performance_packets(t: Transport, slot: ProfileSlot, perf: &Performance) -> Vec<Packet> {
-    let stages = perf.dpi.stages();
-
-    let mut data = [0u8; 64];
-
-    data[0] = perf.dpi.active_index() as u8;
-    data[1] = stages.len() as u8;
-    data[2] = u8::from(perf.lift_off_mm);
-    data[3] = perf.debounce_ms.get();
-    data[4] = polling_code(perf.polling_rate);
-    data[5] = u8::from(perf.motion_sync);
-
-    let (start, stride) = match t {
-        Transport::Usb => (12, 8),
-        Transport::Dongle => (6, 5),
-    };
-
-    for (i, s) in stages.iter().enumerate() {
-        let at = start + stride * i;
-        data[at..at + 2].copy_from_slice(&(s.dpi.value() / 50).to_le_bytes());
-        data[at + 2..at + 5].copy_from_slice(&s.color.bytes());
-    }
-
-    let header = [REPORT_ID, CMD_PERFORMANCE, target(t)];
-
-    match t {
-        Transport::Usb => {
-            let mut p = [0u8; PACKET_LEN];
-
-            p[..3].copy_from_slice(&header);
-            p[3] = slot.get();
-            p[4..64].copy_from_slice(&data[..60]);
-
-            vec![p]
-        }
-        // the first chunk carries 11 bytes, the rest 10
-        Transport::Dongle => [0..11, 11..21, 21..31, 31..41]
-            .into_iter()
-            .enumerate()
-            .map(|(chunk, range)| {
-                let mut p = [0u8; PACKET_LEN];
-                p[..3].copy_from_slice(&header);
-                p[3..5].copy_from_slice(&[chunk as u8, slot.get()]);
-                p[5..5 + range.len()].copy_from_slice(&data[range]);
-                p
-            })
-            .collect(),
-    }
-}
-
-pub fn sleep_packet(t: Transport, sleep: SleepTimer) -> Packet {
-    let minutes = match sleep.get() {
-        0 => 0xFF,
-        m => m,
-    };
-
-    let mut p = [0u8; PACKET_LEN];
-    p[..4].copy_from_slice(&[REPORT_ID, CMD_SLEEP, target(t), minutes]);
-    p
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Event {
-    ProfileChanged(u8),
-    Battery { percent: u8, charging: bool },
-    ShortcutButton(u8),
-    Unknown(Vec<u8>),
-}
-
-pub fn parse_event(report: &[u8]) -> Option<Event> {
-    let [INPUT_REPORT_ID, kind, a, rest @ ..] = report else {
-        return None;
-    };
-
-    let b = rest.first().copied().unwrap_or(0);
-
-    Some(match (*kind, *a) {
-        (0xF6, slot) => Event::ProfileChanged(slot),
-        (0xFB, percent @ 0..=100) => Event::Battery {
-            percent,
-            charging: b != 0,
-        },
-        (0xF9, 0x80..) => Event::ShortcutButton(b),
-        _ => Event::Unknown(report.to_vec()),
-    })
-}
-
-fn send_lighting(out: &Out, slot: ProfileSlot, l: &Lighting) -> Result<()> {
-    let delay = match out.transport() {
-        Transport::Usb => 100,
+fn send_lighting(out: &Out, slot: ProfileSlot, lighting: &Lighting) -> Result<()> {
+    let delay = match out.transport {
+        Transport::USB => 100,
         Transport::Dongle => 50,
     };
-    out.send("lighting", &lighting_packets(out.transport(), slot, l), delay)
+    out.send("lighting", &lighting_packets(out.transport, slot, lighting), delay)
 }
 
-fn send_performance(out: &Out, slot: ProfileSlot, perf: &Performance) -> Result<()> {
-    let t = out.transport();
-    out.send("performance", &performance_packets(t, slot, perf), 150)?;
-    out.send("sleep", &[sleep_packet(t, perf.sleep_minutes)], 150)
-}
-
-fn send_profile(out: &Out, slot: ProfileSlot) -> Result<()> {
-    out.send("profile", &[profile_packet(out.transport(), slot)], 550)
-}
-
-pub fn run(cmd: &Command, s: &mut Settings, out: &Out, profile: Option<ProfileSlot>) -> Result<()> {
-    let slot = profile.unwrap_or(s.active_profile);
-    let p = &mut s.profiles[slot.index()];
-
-    match cmd {
-        Command::Apply => {
-            let slots: Vec<ProfileSlot> = profile.map_or_else(|| ProfileSlot::all().collect(), |p| vec![p]);
-
-            for slot in slots {
-                let p = &s.profiles[slot.index()];
-                send_performance(out, slot, &p.performance)?;
-                send_lighting(out, slot, &p.lighting)?;
-            }
-
-            send_profile(out, s.active_profile)?;
-        }
-        Command::Switch { slot } => {
-            send_profile(out, *slot)?;
-            s.active_profile = *slot;
-        }
-        Command::Dpi(a) => {
-            let perf = &mut p.performance;
-            perf.dpi = perf
-                .dpi
-                .edited(a.stages.as_deref(), a.colors.as_deref(), a.active)
-                .map_err(anyhow::Error::msg)?;
-
-            send_performance(out, slot, perf)?;
-        }
-        Command::Perf(a) => {
-            let perf = &mut p.performance;
-
-            perf.polling_rate = a.polling.unwrap_or(perf.polling_rate);
-            perf.debounce_ms = a.debounce.unwrap_or(perf.debounce_ms);
-            perf.lift_off_mm = a.lod.unwrap_or(perf.lift_off_mm);
-            perf.motion_sync = a.motion_sync.map_or(perf.motion_sync, bool::from);
-            perf.sleep_minutes = a.sleep.unwrap_or(perf.sleep_minutes);
-
-            send_performance(out, slot, perf)?;
-        }
-        Command::Led(a) => {
-            let l = &mut p.lighting;
-            if let Some(colors) = &a.colors {
-                l.colors = LedColors::try_from(colors.clone()).map_err(anyhow::Error::msg)?;
-            }
-
-            l.effect = a.effect.unwrap_or(l.effect);
-            l.speed = a.speed.unwrap_or(l.speed);
-            l.brightness = a.brightness.unwrap_or(l.brightness);
-            l.wireless_brightness = a.wireless_change(l.wireless_brightness);
-
-            send_lighting(out, slot, l)?;
-        }
-        Command::Status => {
-            return Err(unsupported(
-                MODEL,
-                "battery query: it reports its battery on its own, see `gloriousctl watch`",
-            ));
-        }
-        Command::Watch { seconds } => watch(out, *seconds)?,
-        Command::List | Command::Show => unreachable!("handled before a mouse is opened"),
-    }
-
-    Ok(())
+fn send_performance(out: &Out, slot: ProfileSlot, performance: &Performance) -> Result<()> {
+    let transport = out.transport;
+    out.send("performance", &performance_packets(transport, slot, performance), 150)?;
+    out.send("sleep", &[sleep_packet(transport, performance.sleep_minutes)], 150)
 }
 
 fn watch(out: &Out, seconds: Option<u64>) -> Result<()> {
     let link = out.link().context("watch needs the mouse, not --dry-run")?;
     let reader = link.reader()?;
-    println!("Listening on {} (Ctrl+C to stop)...", link.transport);
+    println!("Listening on {} (Ctrl+C to stop)...", out.transport);
 
-    let deadline = seconds.map(|s| Instant::now() + Duration::from_secs(s));
+    let deadline = seconds.map(|seconds| Instant::now() + Duration::from_secs(seconds));
     let mut buf = [0u8; 65];
 
-    while deadline.is_none_or(|d| Instant::now() < d) {
-        let n = reader.read_timeout(&mut buf, 500)?;
-        if n == 0 {
+    while deadline.is_none_or(|deadline| Instant::now() < deadline) {
+        let len = reader.read_timeout(&mut buf, 500)?;
+        if len == 0 {
             continue;
         }
 
-        match parse_event(&buf[..n]) {
-            Some(Event::Battery { percent, charging }) => {
-                println!("battery {percent}%{}", if charging { " (charging)" } else { "" });
-            }
-            Some(Event::ProfileChanged(p)) => println!("profile changed (raw slot byte {p})"),
-            Some(Event::ShortcutButton(b)) => println!("shortcut button {b} pressed"),
-            Some(Event::Unknown(r)) => println!("other report: {}", hid::hex(&r)),
-            None => println!("unrecognized: {}", hid::hex(&buf[..n])),
+        match parse_event(&buf[..len]) {
+            Some(Event::Battery(battery)) => println!("{battery}"),
+            Some(Event::ProfileChanged(slot)) => println!("profile changed (raw slot byte {slot})"),
+            Some(Event::ShortcutButton(button)) => println!("shortcut button {button} pressed"),
+            Some(Event::Unknown(report)) => println!("other report: {}", hid::hex(&report)),
+            None => println!("unrecognized: {}", hid::hex(&buf[..len])),
         }
     }
 

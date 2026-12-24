@@ -11,8 +11,10 @@ install-path       = "CARGO_HOME"
 hosting            = "github"
 install-updater    = false
 allow-dirty        = ["ci"]
+pr-run-mode        = "skip"
 
 [dist.dependencies.apt]
+libssl-dev  = "*"
 libudev-dev = "*"
 
 [dist.github-action-commits]

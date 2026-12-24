@@ -1,27 +1,25 @@
+use std::env;
+use std::process;
+
 use super::*;
-use crate::types::Percent;
-use crate::types::ProfileSlot;
+use crate::devices::model_o_wireless;
+use crate::devices::model_o2_wireless;
+use crate::support::percent;
+use crate::support::slot;
 
 fn both() -> Config {
     let mut o2 = model_o2_wireless::Settings {
-        active_profile: ProfileSlot::try_from(2).unwrap(),
+        active_profile: slot(2),
         ..Default::default()
     };
 
-    o2.profiles[1].lighting.wireless_brightness = Some(Percent::try_from(20).unwrap());
+    o2.profiles[1].lighting.wireless_brightness = Some(percent(20));
 
     Config {
         model_o2_wireless: Some(o2),
         model_o_wireless: Some(model_o_wireless::Settings::default()),
+        ..Default::default()
     }
-}
-
-#[test]
-fn the_built_in_defaults_are_valid() {
-    let o2 = model_o2_wireless::Settings::default();
-    let o1 = model_o_wireless::Settings::default();
-    assert_eq!(o2.profiles[0], o2.profiles[2]);
-    assert_eq!(o1.profiles[0], o1.profiles[2]);
 }
 
 #[test]
@@ -61,16 +59,6 @@ fn each_mouse_gets_its_own_section_with_the_flat_dpi_layout() {
 }
 
 #[test]
-fn files_from_before_several_mice_become_the_model_o2_section() {
-    let o2 = both().model_o2_wireless.unwrap();
-    let old = toml::to_string_pretty(&o2).unwrap();
-
-    let cfg = Config::parse(&old).unwrap();
-    assert_eq!(cfg.model_o2_wireless, Some(o2));
-    assert_eq!(cfg.model_o_wireless, None);
-}
-
-#[test]
 fn invalid_files_are_rejected_on_load() {
     let good = toml::to_string_pretty(&both()).unwrap();
 
@@ -95,4 +83,38 @@ fn invalid_files_are_rejected_on_load() {
         assert_ne!(text, good, "{name} edit did not apply");
         assert!(Config::parse(&text).is_err(), "{name}");
     }
+}
+
+fn temp_dir(name: &str) -> PathBuf {
+    let dir = env::temp_dir().join(format!("gloriousctl-{name}-{}", process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn a_config_is_created_replaced_and_read_back() {
+    let dir = temp_dir("save");
+    let path = dir.join("new").join("config.toml");
+    assert_eq!(Config::load(&path).unwrap(), Config::default());
+
+    for cfg in [Config::default(), both()] {
+        cfg.save(&path).unwrap();
+        assert_eq!(Config::load(&path).unwrap(), cfg);
+    }
+
+    assert_eq!(fs::read_dir(path.parent().unwrap()).unwrap().count(), 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_save_that_fails_keeps_the_old_settings() {
+    let dir = temp_dir("failed-save");
+    let path = dir.join("config.toml");
+    both().save(&path).unwrap();
+
+    // a folder in the way of the new file
+    fs::create_dir(dir.join("config.toml.new")).unwrap();
+    assert!(Config::default().save(&path).is_err());
+    assert_eq!(Config::load(&path).unwrap(), both());
+    fs::remove_dir_all(dir).unwrap();
 }

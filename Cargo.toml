@@ -9,6 +9,10 @@ repository  = "https://github.com/MihaiStreames/gloriousctl"
 
 autotests = false
 
+[[test]]
+name = "cli"
+path = "tests/cli.rs"
+
 [lints.rust]
 future_incompatible       = { level = "warn", priority = -1 }
 nonstandard_style         = { level = "warn", priority = -1 }
@@ -33,23 +37,25 @@ cast_precision_loss      = "allow"
 cast_sign_loss           = "allow"
 missing_const_for_fn     = "warn"
 pedantic                 = { level = "warn", priority = -1 }
+upper_case_acronyms      = "allow"
 wildcard_imports         = "allow"
 
 [dependencies]
-anyhow = "1.0.105"
-clap   = { version = "4.6.10", features = ["derive"] }
-dirs   = "7.0.0"
-hidapi = "2.6.7"
-serde  = { version = "1.0.229", features = ["derive"] }
-toml   = "1.2.3"
-
-[dev-dependencies]
+anyhow     = "1.0.105"
+clap       = { version = "4.6.10", features = ["derive"] }
+dirs       = "7.0.0"
+hidapi     = "2.6.7"
+native-tls = "0.2.18"
+serde      = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
+toml       = "1.2.3"
 
 [profile.release]
-opt-level = "s"
-lto       = true
-strip     = true
+opt-level     = "z"
+lto           = true
+codegen-units = 1
+panic         = "abort"
+strip         = true
 
 [profile.dist]
 inherits = "release"

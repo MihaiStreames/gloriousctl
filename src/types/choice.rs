@@ -3,7 +3,7 @@ use std::str::FromStr;
 use serde::Deserialize;
 use serde::Serialize;
 
-// an enum that is written as a plain number in the config and on the command line
+// an enum stored and typed as a plain number
 macro_rules! numeric_enum {
     ($name:ident: $repr:ty, $what:literal, { $($variant:ident = $value:literal),+ $(,)? }) => {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -14,17 +14,17 @@ macro_rules! numeric_enum {
         impl TryFrom<$repr> for $name {
             type Error = String;
 
-            fn try_from(v: $repr) -> Result<Self, String> {
-                match v {
+            fn try_from(number: $repr) -> Result<Self, String> {
+                match number {
                     $($value => Ok(Self::$variant),)+
-                    _ => Err(format!(concat!($what, " must be one of ", $(stringify!($value), " "),+, "got {}"), v)),
+                    _ => Err(format!(concat!($what, " must be one of ", $(stringify!($value), " "),+, "got {}"), number)),
                 }
             }
         }
 
         impl From<$name> for $repr {
-            fn from(v: $name) -> Self {
-                match v {
+            fn from(choice: $name) -> Self {
+                match choice {
                     $($name::$variant => $value),+
                 }
             }
@@ -33,27 +33,24 @@ macro_rules! numeric_enum {
         impl FromStr for $name {
             type Err = String;
 
-            fn from_str(s: &str) -> Result<Self, String> {
-                super::parse_number::<$repr, _>(s, $what)
+            fn from_str(text: &str) -> Result<Self, String> {
+                super::parse_number::<$repr, _>(text, $what)
             }
         }
 
         impl Serialize for $name {
-            fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
-                <$repr>::from(*self).serialize(s)
+            fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                <$repr>::from(*self).serialize(serializer)
             }
         }
 
         impl<'de> Deserialize<'de> for $name {
-            fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-                Self::try_from(<$repr>::deserialize(d)?).map_err(serde::de::Error::custom)
+            fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                Self::try_from(<$repr>::deserialize(deserializer)?).map_err(serde::de::Error::custom)
             }
         }
     };
 }
-
-numeric_enum!(PollingRate: u16, "polling rate (Hz)", { Hz125 = 125, Hz250 = 250, Hz500 = 500, Hz1000 = 1000 });
-numeric_enum!(LiftOff: u8, "lift-off distance (mm)", { Mm1 = 1, Mm2 = 2 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, clap::ValueEnum)]
 #[serde(rename_all = "kebab-case")]
@@ -85,3 +82,6 @@ impl Effect {
         }
     }
 }
+
+numeric_enum!(PollingRate: u16, "polling rate (Hz)", { Hz125 = 125, Hz250 = 250, Hz500 = 500, Hz1000 = 1000 });
+numeric_enum!(LiftOff: u8, "lift-off distance (mm)", { Mm1 = 1, Mm2 = 2 });

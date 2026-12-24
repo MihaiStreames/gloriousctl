@@ -1,14 +1,14 @@
 use serde::Deserialize;
 use serde::Serialize;
 
-use super::Rgb;
+use super::RGB;
 
-// MAX is the sensor's limit, so each mouse gets its own dpi type
+// MAX is the sensor's limit
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "u32", into = "u32")]
-pub struct Dpi<const MAX: u32>(u16);
+pub struct DPI<const MAX: u32>(u16);
 
-impl<const MAX: u32> Dpi<MAX> {
+impl<const MAX: u32> DPI<MAX> {
     pub const MIN: u32 = 100;
     pub const STEP: u32 = 50;
 
@@ -17,15 +17,15 @@ impl<const MAX: u32> Dpi<MAX> {
     }
 }
 
-impl<const MAX: u32> TryFrom<u32> for Dpi<MAX> {
+impl<const MAX: u32> TryFrom<u32> for DPI<MAX> {
     type Error = String;
 
-    fn try_from(v: u32) -> Result<Self, String> {
-        if (Self::MIN..=MAX).contains(&v) && v.is_multiple_of(Self::STEP) {
-            Ok(Self(v as u16))
+    fn try_from(value: u32) -> Result<Self, String> {
+        if (Self::MIN..=MAX).contains(&value) && value.is_multiple_of(Self::STEP) {
+            Ok(Self(value as u16))
         } else {
             Err(format!(
-                "DPI must be {}-{MAX} in steps of {}, got {v}",
+                "DPI must be {}-{MAX} in steps of {}, got {value}",
                 Self::MIN,
                 Self::STEP
             ))
@@ -33,42 +33,36 @@ impl<const MAX: u32> TryFrom<u32> for Dpi<MAX> {
     }
 }
 
-impl<const MAX: u32> From<Dpi<MAX>> for u32 {
-    fn from(v: Dpi<MAX>) -> Self {
-        Self::from(v.0)
+impl<const MAX: u32> From<DPI<MAX>> for u32 {
+    fn from(dpi: DPI<MAX>) -> Self {
+        Self::from(dpi.0)
     }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DpiStage<const MAX: u32> {
-    pub dpi: Dpi<MAX>,
-    pub color: Rgb,
+pub struct DPIStage<const MAX: u32> {
+    pub dpi: DPI<MAX>,
+    pub color: RGB,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "RawDpiStages<MAX>", into = "RawDpiStages<MAX>")]
-pub struct DpiStages<const MAX: u32> {
-    stages: Vec<DpiStage<MAX>>,
+#[serde(try_from = "RawDPIStages<MAX>", into = "RawDPIStages<MAX>")]
+pub struct DPIStages<const MAX: u32> {
+    stages: Vec<DPIStage<MAX>>,
     active: usize,
 }
 
-#[derive(Serialize, Deserialize)]
-struct RawDpiStages<const MAX: u32> {
-    active_stage: u8,
-    dpi_stages: Vec<DpiStage<MAX>>,
-}
-
-impl<const MAX: u32> DpiStages<MAX> {
+impl<const MAX: u32> DPIStages<MAX> {
     pub const MAX_STAGES: usize = 6;
 
-    pub fn new(stages: Vec<DpiStage<MAX>>, active_stage: u8) -> Result<Self, String> {
-        let n = stages.len();
-        if n == 0 || n > Self::MAX_STAGES {
-            return Err(format!("need 1-{} DPI stages, got {n}", Self::MAX_STAGES));
+    pub fn new(stages: Vec<DPIStage<MAX>>, active_stage: u8) -> Result<Self, String> {
+        let count = stages.len();
+        if count == 0 || count > Self::MAX_STAGES {
+            return Err(format!("need 1-{} DPI stages, got {count}", Self::MAX_STAGES));
         }
 
-        if active_stage == 0 || usize::from(active_stage) > n {
-            return Err(format!("active stage must be 1-{n}, got {active_stage}"));
+        if active_stage == 0 || usize::from(active_stage) > count {
+            return Err(format!("active stage must be 1-{count}, got {active_stage}"));
         }
 
         Ok(Self {
@@ -77,7 +71,7 @@ impl<const MAX: u32> DpiStages<MAX> {
         })
     }
 
-    pub fn stages(&self) -> &[DpiStage<MAX>] {
+    pub fn stages(&self) -> &[DPIStage<MAX>] {
         &self.stages
     }
 
@@ -89,16 +83,15 @@ impl<const MAX: u32> DpiStages<MAX> {
         self.active as u8 + 1
     }
 
-    // plain numbers from the command line become this mouse's dpi type here
-    pub fn edited(&self, values: Option<&[u32]>, colors: Option<&[Rgb]>, active: Option<u8>) -> Result<Self, String> {
-        let mut stages: Vec<DpiStage<MAX>> = match values {
+    pub fn edited(&self, values: Option<&[u32]>, colors: Option<&[RGB]>, active: Option<u8>) -> Result<Self, String> {
+        let mut stages: Vec<DPIStage<MAX>> = match values {
             Some(values) => values
                 .iter()
                 .enumerate()
-                .map(|(i, v)| {
-                    Ok(DpiStage {
-                        dpi: Dpi::try_from(*v)?,
-                        color: self.stages.get(i).map_or(Rgb::WHITE, |s| s.color),
+                .map(|(i, value)| {
+                    Ok(DPIStage {
+                        dpi: DPI::try_from(*value)?,
+                        color: self.stages.get(i).map_or(RGB::WHITE, |stage| stage.color),
                     })
                 })
                 .collect::<Result<_, String>>()?,
@@ -110,8 +103,8 @@ impl<const MAX: u32> DpiStages<MAX> {
                 return Err(format!("got {} colors for {} DPI stages", colors.len(), stages.len()));
             }
 
-            for (s, c) in stages.iter_mut().zip(colors) {
-                s.color = *c;
+            for (stage, color) in stages.iter_mut().zip(colors) {
+                stage.color = *color;
             }
         }
 
@@ -121,19 +114,37 @@ impl<const MAX: u32> DpiStages<MAX> {
     }
 }
 
-impl<const MAX: u32> TryFrom<RawDpiStages<MAX>> for DpiStages<MAX> {
+impl<const MAX: u32> TryFrom<RawDPIStages<MAX>> for DPIStages<MAX> {
     type Error = String;
 
-    fn try_from(raw: RawDpiStages<MAX>) -> Result<Self, String> {
+    fn try_from(raw: RawDPIStages<MAX>) -> Result<Self, String> {
         Self::new(raw.dpi_stages, raw.active_stage)
     }
 }
 
-impl<const MAX: u32> From<DpiStages<MAX>> for RawDpiStages<MAX> {
-    fn from(v: DpiStages<MAX>) -> Self {
+// so the commands don't need to know MAX
+pub trait EditStages {
+    fn edit(&mut self, values: Option<&[u32]>, colors: Option<&[RGB]>, active: Option<u8>) -> Result<(), String>;
+}
+
+impl<const MAX: u32> EditStages for DPIStages<MAX> {
+    fn edit(&mut self, values: Option<&[u32]>, colors: Option<&[RGB]>, active: Option<u8>) -> Result<(), String> {
+        *self = self.edited(values, colors, active)?;
+        Ok(())
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+struct RawDPIStages<const MAX: u32> {
+    active_stage: u8,
+    dpi_stages: Vec<DPIStage<MAX>>,
+}
+
+impl<const MAX: u32> From<DPIStages<MAX>> for RawDPIStages<MAX> {
+    fn from(dpi_stages: DPIStages<MAX>) -> Self {
         Self {
-            active_stage: v.active_stage(),
-            dpi_stages: v.stages,
+            active_stage: dpi_stages.active_stage(),
+            dpi_stages: dpi_stages.stages,
         }
     }
 }

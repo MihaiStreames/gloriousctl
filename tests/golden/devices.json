@@ -1,0 +1,166 @@
+{
+ "ModelDMinusWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 19000",
+  "usb 258a:2014 write ffff:0000 read 000c:0001",
+  "dongle 258a:2025 write ffff:0000 read 000c:0001"
+ ],
+ "ModelDWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 19000",
+  "usb 258a:2012 write ffff:0000 read 000c:0001",
+  "dongle 258a:2023 write ffff:0000 read 000c:0001"
+ ],
+ "ModelD2MinusWired": [
+  "MouseV2DeviceHandler",
+  "dpi 19000",
+  "usb 258a:2014 write ff01:0001 read ff00:ff00"
+ ],
+ "ModelD2Pro4k8kWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 26000",
+  "usb 258a:201c write ffff:0000 read 000c:0001",
+  "dongle 258a:2036 write ffff:0000 read 000c:0001"
+ ],
+ "ModelD2ProWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 26000",
+  "usb 258a:201a write ffff:0000 read 000c:0001",
+  "dongle 258a:2034 write ffff:0000 read 000c:0001"
+ ],
+ "ModelD2Wired": [
+  "MouseV2WiredDeviceHandler",
+  "dpi 19000",
+  "usb 320f:825a write ff01:0001 read ff00:ff00"
+ ],
+ "ModelD2Wireless": [
+  "MouseV2DeviceHandler",
+  "dpi 26000",
+  "usb 093a:824a write ff00:0001 read ff00:ff00",
+  "dongle 093a:824d write ff00:0001 read ff00:ff00"
+ ],
+ "ModelDProWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 19000",
+  "usb 258a:2017 write ffff:0000 read 000c:0001",
+  "dongle 258a:2029 write ffff:0000 read 000c:0001"
+ ],
+ "ModelIWired": [
+  "ModelIDeviceHandler",
+  "dpi 19000",
+  "usb 22d4:1503 write ff01:0002 read ff02:0001"
+ ],
+ "ModelI2Wired": [
+  "MouseI2WiredDeviceHandler",
+  "dpi 26000",
+  "usb 320f:831a write ff01:0001 read ff00:ff00"
+ ],
+ "ModelI2Wireless": [
+  "MouseI2DeviceHandler",
+  "dpi 26000",
+  "usb 093a:821a write ff00:0001 read ff00:ff00",
+  "dongle 093a:821d write ff00:0001 read ff00:ff00"
+ ],
+ "ModelOMinusWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 19000",
+  "usb 258a:2013 write ffff:0000 read 000c:0001",
+  "dongle 258a:2024 write ffff:0000 read 000c:0001"
+ ],
+ "ModelOProWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 19000",
+  "usb 258a:2015 write ffff:0000 read 000c:0001",
+  "dongle 258a:2027 write ffff:0000 read 000c:0001"
+ ],
+ "ModelOWired": [
+  "MouseV2ProDeviceHandler",
+  "dpi 19000",
+  "usb 320f:8888 write ff01:0001 read ff00:ff00"
+ ],
+ "ModelOWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 19000",
+  "usb 258a:2011 write ffff:0000 read 000c:0001",
+  "dongle 258a:2022 write ffff:0000 read 000c:0001"
+ ],
+ "ModelO2MiniWired": [
+  "MouseV2WiredDeviceHandler",
+  "dpi 26000",
+  "usb 320f:827a write ff01:0001 read ff00:ff00"
+ ],
+ "ModelO2MiniWireless": [
+  "MouseV2DeviceHandler",
+  "dpi 26000",
+  "usb 093a:826a write ff00:0001 read ff00:ff00",
+  "dongle 093a:826d write ff00:0001 read ff00:ff00"
+ ],
+ "ModelO2Pro4k8kWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 26000",
+  "usb 258a:201b write ffff:0000 read 000c:0001",
+  "dongle 258a:2035 write ffff:0000 read 000c:0001"
+ ],
+ "ModelO2ProWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 26000",
+  "usb 258a:2019 write ffff:0000 read 000c:0001",
+  "dongle 258a:2033 write ffff:0000 read 000c:0001"
+ ],
+ "ModelO2Wired": [
+  "MouseV2WiredDeviceHandler",
+  "dpi 26000",
+  "usb 320f:823a write ff01:0001 read ff00:ff00"
+ ],
+ "ModelO2Wireless": [
+  "MouseV2DeviceHandler",
+  "dpi 26000",
+  "usb 093a:822a write ff00:0001 read ff00:ff00",
+  "dongle 093a:822d write ff00:0001 read ff00:ff00"
+ ],
+ "ModelO3Wireless": [
+  "ModelV3DeviceHandler",
+  "dpi 26000",
+  "usb 3794:a312 write ff00:0001 read ff00:ff00",
+  "dongle 3794:a300 write ff00:0001 read ff00:0001"
+ ],
+ "ModelO3Wired": [
+  "ModelV3DeviceHandler",
+  "dpi 26000",
+  "usb 3794:a310 write ff00:0001 read ff00:ff00"
+ ],
+ "ModelD3Wireless": [
+  "ModelV3DeviceHandler",
+  "dpi 26000",
+  "usb 3794:a322 write ff00:0001 read ff00:ff00",
+  "dongle 3794:a300 write ff00:0001 read ff00:0001"
+ ],
+ "ModelD3Wired": [
+  "ModelV3DeviceHandler",
+  "dpi 26000",
+  "usb 3794:a320 write ff00:0001 read ff00:ff00"
+ ],
+ "ModelOEternal": [
+  "MouseOEternalDeviceHandler",
+  "dpi 12000",
+  "usb 3794:a000 write ff01:0001 read ff02:0001"
+ ],
+ "SeriesOneProWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 19000",
+  "usb 258a:2018 write ffff:0000 read 000c:0001",
+  "dongle 258a:2031 write ffff:0000 read 000c:0001"
+ ],
+ "SeriesTwoProWireless": [
+  "MouseV2ProDeviceHandler",
+  "dpi 26000",
+  "usb 258a:201d write ffff:0000 read 000c:0001",
+  "dongle 258a:2039 write ffff:0000 read 000c:0001"
+ ],
+ "ModelOWirelessClassic": [
+  "MouseV2ProDeviceHandler",
+  "dpi 19000",
+  "usb 3794:a100 write ffff:0000 read ffff:0001",
+  "dongle 3794:a101 write ffff:0000 read ffa0:0001"
+ ]
+}

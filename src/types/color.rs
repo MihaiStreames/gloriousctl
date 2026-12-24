@@ -6,13 +6,13 @@ use serde::Serialize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
-pub struct Rgb {
+pub struct RGB {
     pub r: u8,
     pub g: u8,
     pub b: u8,
 }
 
-impl Rgb {
+impl RGB {
     pub const RED: Self = Self::new(255, 0, 0);
     pub const WHITE: Self = Self::new(255, 255, 255);
 
@@ -25,13 +25,13 @@ impl Rgb {
     }
 }
 
-impl FromStr for Rgb {
+impl FromStr for RGB {
     type Err = String;
 
-    fn from_str(s: &str) -> Result<Self, String> {
-        let hex = s.trim().trim_start_matches('#');
-        if hex.len() != 6 || !hex.chars().all(|c| c.is_ascii_hexdigit()) {
-            return Err(format!("invalid color '{s}', expected RRGGBB hex"));
+    fn from_str(text: &str) -> Result<Self, String> {
+        let hex = text.trim().trim_start_matches('#');
+        if hex.len() != 6 || !hex.chars().all(|digit| digit.is_ascii_hexdigit()) {
+            return Err(format!("invalid color '{text}', expected RRGGBB hex"));
         }
 
         let byte = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or_default();
@@ -40,56 +40,56 @@ impl FromStr for Rgb {
     }
 }
 
-impl TryFrom<String> for Rgb {
+impl TryFrom<String> for RGB {
     type Error = String;
 
-    fn try_from(s: String) -> Result<Self, String> {
-        s.parse()
+    fn try_from(text: String) -> Result<Self, String> {
+        text.parse()
     }
 }
 
-impl From<Rgb> for String {
-    fn from(c: Rgb) -> Self {
-        c.to_string()
+impl From<RGB> for String {
+    fn from(color: RGB) -> Self {
+        color.to_string()
     }
 }
 
-impl fmt::Display for Rgb {
+impl fmt::Display for RGB {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "#{:02X}{:02X}{:02X}", self.r, self.g, self.b)
     }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "Vec<Rgb>", into = "Vec<Rgb>")]
-pub struct LedColors(Vec<Rgb>);
+#[serde(try_from = "Vec<RGB>", into = "Vec<RGB>")]
+pub struct LEDColors(Vec<RGB>);
 
-impl LedColors {
+impl LEDColors {
     pub const MAX: usize = 6;
 
-    pub fn one(c: Rgb) -> Self {
-        Self(vec![c])
+    pub fn one(color: RGB) -> Self {
+        Self(vec![color])
     }
 
-    pub fn as_slice(&self) -> &[Rgb] {
+    pub fn as_slice(&self) -> &[RGB] {
         &self.0
     }
 }
 
-impl TryFrom<Vec<Rgb>> for LedColors {
+impl TryFrom<Vec<RGB>> for LEDColors {
     type Error = String;
 
-    fn try_from(v: Vec<Rgb>) -> Result<Self, String> {
-        if v.len() > Self::MAX {
-            return Err(format!("at most {} LED colors, got {}", Self::MAX, v.len()));
+    fn try_from(colors: Vec<RGB>) -> Result<Self, String> {
+        if colors.len() > Self::MAX {
+            return Err(format!("at most {} LED colors, got {}", Self::MAX, colors.len()));
         }
 
-        Ok(Self(v))
+        Ok(Self(colors))
     }
 }
 
-impl From<LedColors> for Vec<Rgb> {
-    fn from(v: LedColors) -> Self {
-        v.0
+impl From<LEDColors> for Vec<RGB> {
+    fn from(colors: LEDColors) -> Self {
+        colors.0
     }
 }
